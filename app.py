@@ -99,6 +99,12 @@ def guardar_productos(lista: list[dict]) -> None:
     )
 
 
+def eliminar_producto(indice: int) -> None:
+    if 0 <= indice < len(st.session_state.productos):
+        st.session_state.productos.pop(indice)
+        guardar_productos(st.session_state.productos)
+
+
 def archivo_a_data_uri(uploaded_file) -> str:
     raw = uploaded_file.getvalue()
     mime = uploaded_file.type or "image/jpeg"
@@ -196,7 +202,9 @@ else:
 if st.session_state.es_admin:
     st.divider()
     st.header("Panel privado — Capacho droop")
-    admin_tab1, admin_tab2 = st.tabs(["➕ Agregar Producto", "🧮 Calculadora de Margen"])
+    admin_tab1, admin_tab2, admin_tab3 = st.tabs(
+        ["➕ Agregar Producto", "🧮 Calculadora de Margen", "🗑️ Eliminar Producto"]
+    )
 
     with admin_tab1:
         st.subheader("Nuevo producto")
@@ -315,3 +323,21 @@ if st.session_state.es_admin:
             st.info(
                 "Con estos valores la ganancia neta está en cero o es negativa; ajusta precio, flete o pauta."
             )
+
+    with admin_tab3:
+        st.subheader("Eliminar producto del catálogo")
+        if not st.session_state.productos:
+            st.info("No hay productos guardados para eliminar.")
+        else:
+            for idx, prod in enumerate(st.session_state.productos):
+                col_info, col_btn = st.columns([4, 1])
+                with col_info:
+                    st.write(
+                        f"**{prod['nombre']}** — {prod['categoria']} "
+                        f"(${int(prod['precio_venta']):,.0f} COP)"
+                    )
+                with col_btn:
+                    if st.button("Eliminar", key=f"del_prod_{idx}", use_container_width=True):
+                        eliminar_producto(idx)
+                        st.success(f"Se eliminó '{prod['nombre']}'.")
+                        st.rerun()
