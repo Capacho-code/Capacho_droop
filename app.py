@@ -1,7 +1,8 @@
+import base64
 import json
 from pathlib import Path
 import urllib.parse
-import base64
+
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -10,6 +11,7 @@ st.set_page_config(
     page_title="Capacho droop",
     page_icon="🛒",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
 st.markdown(
@@ -198,6 +200,17 @@ def persistir_catalogo(lista: list[dict], mensaje_commit: str) -> tuple[bool, st
     )
     ok, msg = guardar_en_github(lista, mensaje_commit)
     return ok, msg
+
+
+def editar_producto(indice: int, datos_actualizados: dict) -> tuple[bool, str]:
+    if 0 <= indice < len(st.session_state.productos):
+        st.session_state.productos[indice] = datos_actualizados
+        nombre_ed = datos_actualizados.get("nombre", "producto")
+        return persistir_catalogo(
+            st.session_state.productos,
+            f"Editar producto: {nombre_ed}",
+        )
+    return False, "Índice inválido."
 
 
 def eliminar_producto(indice: int) -> tuple[bool, str]:
@@ -462,8 +475,13 @@ if st.session_state.es_admin:
     elif st.session_state.sync_aviso:
         st.info(st.session_state.sync_aviso)
 
-    admin_tab1, admin_tab2, admin_tab3 = st.tabs(
-        ["➕ Agregar Producto", "🧮 Calculadora de Margen", "🗑️ Eliminar Producto"]
+    admin_tab1, admin_tab2, admin_tab3, admin_tab4 = st.tabs(
+        [
+            "➕ Agregar Producto",
+            "✏️ Editar Producto",
+            "🧮 Calculadora de Margen",
+            "🗑️ Eliminar Producto",
+        ]
     )
 
     with admin_tab1:
@@ -532,73 +550,31 @@ if st.session_state.es_admin:
                 st.rerun()
 
     with admin_tab2:
-        st.subheader("Calculadora de margen")
-        opciones = ["Manual"] + [p["nombre"] for p in st.session_state.productos]
-        elegido = st.selectbox("Cargar producto", opciones)
-
-        p_base, c_base, f_base = 95000, 50000, 15000
-        if elegido != "Manual":
-            prod_sel = next(
-                (p for p in st.session_state.productos if p["nombre"] == elegido), None
-            )
-            if prod_sel:
-                p_base = int(prod_sel.get("precio_venta", 95000))
-                c_base = int(prod_sel.get("costo_proveedor", 50000))
-                f_base = int(prod_sel.get("flete", 15000))
-
-        col_a, col_b = st.columns(2)
-        with col_a:
-            precio_v = st.number_input(
-                "Precio de venta (COP)", min_value=0, value=p_base, step=1000
-            )
-            costo_p = st.number_input(
-                "Costo proveedor (COP)", min_value=0, value=c_base, step=1000
-            )
-            flete_v = st.number_input(
-                "Flete / envío (COP)", min_value=0, value=f_base, step=1000
-            )
-        with col_b:
-            pauta_v = st.number_input(
-                "Anuncios por venta (COP)", min_value=0, value=12000, step=1000
-            )
-            novedades_v = st.number_input(
-                "Colchón novedades / devoluciones (COP)",
-                min_value=0,
-                value=3000,
-                step=500,
-            )
-
-        margen_bruto = precio_v - costo_p - flete_v
-        ganancia_neta = margen_bruto - pauta_v - novedades_v
-        pct = (ganancia_neta / precio_v * 100) if precio_v > 0 else 0.0
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Margen antes de pauta/novedades", f"${margen_bruto:,.0f} COP")
-        m2.metric("Ganancia neta estimada", f"${ganancia_neta:,.0f} COP")
-        m3.metric("Margen neto (%)", f"{pct:.1f}%")
-
-        if ganancia_neta <= 0:
-            st.info(
-                "Con estos valores la ganancia neta está en cero o es negativa; ajusta precio, flete o pauta."
-            )
-
-    with admin_tab3:
-        st.subheader("Eliminar producto del catálogo")
+        st.subheader("Editar producto existente")
         if not st.session_state.productos:
-            st.info("No hay productos guardados para eliminar.")
+            st.info("No hay productos en el catálogo para editar.")
         else:
-            for idx, prod in enumerate(st.session_state.productos):
-                col_info, col_btn = st.columns([4, 1])
-                with col_info:
-                    st.write(
-                        f"**{prod['nombre']}** — {prod['categoria']} "
-                        f"(${int(prod['precio_venta']):,.0f} COP)"
+            opciones_ed = [
+                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
+            ]
+            seleccion_ed = st.selectbox("Selecciona el producto a editar", opciones_ed)
+            idx_ed = opciones_ed.index(seleccion_ed)
+            prod_ed = st.session_state.productos[idx_ed]
+
+            with st.form("form_editar_producto_admin"):
+                ed_nombre = st.text_input(
+                    "Nombre del producto *", value=str(prod_ed.get("nombre", ""))
+                )
+                ed_categoria = st.text_input(
+                    "Categoría", value=str(prod_ed.get("categoria", "General"))
+                )
+
+                ec1, ec2, ec3 = st.columns(3)
+                with ec1:
+                    ed_precio = st.number_input(
+                        "Precio de venta (COP) *",
+                        min_value=0,
+                        value=int(prod_ed.get("precio_venta", 0)),
+                        step=1000,
                     )
-                with col_btn:
-                    if st.button("Eliminar", key=f"del_prod_{idx}", use_container_width=True):
-                        ok, msg = eliminar_producto(idx)
-                        if ok:
-                            st.success(f"Se eliminó '{prod['nombre']}' de productos.json.")
-                        else:
-                            st.info(f"Se quitó de la lista, pero revisa GitHub: {msg}")
-                        st.rerun()
+           
