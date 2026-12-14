@@ -1,10 +1,11 @@
+import base64
 import json
 from pathlib import Path
 import urllib.parse
 import streamlit as st
 
 st.set_page_config(
-    page_title="Capacho droop | Vitrina y Calculadora",
+    page_title="Capacho droop",
     page_icon="🛒",
     layout="wide",
 )
@@ -23,12 +24,29 @@ st.markdown(
         .stAlert {
             border-color: #2563eb !important;
         }
+        .card-img-box {
+            width: 100%;
+            height: 210px;
+            border-radius: 10px;
+            overflow: hidden;
+            background: rgba(128, 128, 128, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 10px;
+        }
+        .card-img-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 CATALOGO_PATH = Path("productos.json")
+CLAVE_ADMIN_DEFAULT = "capacho2026"
 
 PRODUCTOS_BASE = [
     {
@@ -38,6 +56,7 @@ PRODUCTOS_BASE = [
         "costo_proveedor": 52000,
         "flete": 14000,
         "descripcion": "Presentación de 300g para rutinas de fuerza y rendimiento.",
+        "imagen": "",
     },
     {
         "nombre": "Proteína Whey 2 lb",
@@ -46,6 +65,7 @@ PRODUCTOS_BASE = [
         "costo_proveedor": 105000,
         "flete": 16000,
         "descripcion": "Suplemento proteico en polvo para apoyo post-entrenamiento.",
+        "imagen": "",
     },
 ]
 
@@ -55,6 +75,13 @@ def cargar_productos() -> list[dict]:
         try:
             data = json.loads(CATALOGO_PATH.read_text(encoding="utf-8"))
             if isinstance(data, list) and len(data) > 0:
+                for item in data:
+                    item.setdefault("imagen", "")
+                    item.setdefault("categoria", "General")
+                    item.setdefault("descripcion", "Producto disponible bajo pedido.")
+                    item.setdefault("precio_venta", 0)
+                    item.setdefault("costo_proveedor", 0)
+                    item.setdefault("flete", 0)
                 return data
         except Exception:
             pass
@@ -62,7 +89,7 @@ def cargar_productos() -> list[dict]:
         json.dumps(PRODUCTOS_BASE, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    return list(PRODUCTOS_BASE)
+    return [dict(p) for p in PRODUCTOS_BASE]
 
 
 def guardar_productos(lista: list[dict]) -> None:
@@ -72,156 +99,219 @@ def guardar_productos(lista: list[dict]) -> None:
     )
 
 
+def archivo_a_data_uri(uploaded_file) -> str:
+    raw = uploaded_file.getvalue()
+    mime = uploaded_file.type or "image/jpeg"
+    b64 = base64.b64encode(raw).decode("utf-8")
+    return f"data:{mime};base64,{b64}"
+
+
+def render_imagen_producto(imagen: str, nombre: str) -> None:
+    src = (imagen or "").strip()
+    if src:
+        st.markdown(
+            f'<div class="card-img-box"><img src="{src}" alt="{nombre}"/></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            '<div class="card-img-box"><span>Sin foto aún</span></div>',
+            unsafe_allow_html=True,
+        )
+
+
 if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
+if "es_admin" not in st.session_state:
+    st.session_state.es_admin = False
 
-st.title("Capacho droop")
-st.caption("Vitrina de productos, alta rápida de catálogo y calculadora de margen.")
+nombre_tienda = "Capacho droop"
+whatsapp_num = "573128754385"
 
 with st.sidebar:
-    st.header("Configuración de tu tienda")
-    nombre_tienda = st.text_input("Nombre de la tienda", value="Capacho droop")
-    whatsapp_num = st.text_input(
-        "WhatsApp de ventas (con código país)",
-        value="573128754385",
-    )
-    url_tienda = st.text_input("URL de tienda / enlace (opcional)", value="")
+    st.header("Acceso dueño")
+    if not st.session_state.es_admin:
+        clave_ingresada = st.text_input(
+            "Clave de administración",
+            type="password",
+            placeholder="Escribe tu clave",
+        )
+        if st.button("Entrar a modo admin", use_container_width=True):
+            if clave_ingresada == CLAVE_ADMIN_DEFAULT:
+                st.session_state.es_admin = True
+                st.rerun()
+            else:
+                st.info("Clave incorrecta.")
+    else:
+        st.success("Modo admin activo")
+        if st.button("Salir de modo admin", use_container_width=True):
+            st.session_state.es_admin = False
+            st.rerun()
 
-tab1, tab2, tab3 = st.tabs(
-    ["🛍️ Vitrina", "➕ Agregar Producto", "🧮 Calculadora de Margen"]
+st.title(nombre_tienda)
+st.caption("Catálogo disponible con pedido directo por WhatsApp.")
+
+# Barra de búsqueda visible para todos
+busqueda = st.text_input(
+    "Buscar producto",
+    placeholder="Escribe el nombre o categoría (ej. creatina, proteína, fitness)...",
 )
 
-with tab1:
-    st.subheader(f"Catálogo — {nombre_tienda}")
-    if url_tienda.strip():
-        st.markdown(f"**Enlace de tienda:** [{url_tienda.strip()}]({url_tienda.strip()})")
-
-    productos = st.session_state.productos
-    if not productos:
-        st.info("Aún no tienes productos en la vitrina. Usa la pestaña 'Agregar Producto'.")
-    else:
-        cols = st.columns(3)
-        for idx, prod in enumerate(productos):
-            with cols[idx % 3]:
-                st.markdown(f"### {prod['nombre']}")
-                st.write(f"**Categoría:** {prod['categoria']}")
-                st.write(prod["descripcion"])
-                st.markdown(f"**Precio:** ${prod['precio_venta']:,.0f} COP")
-
-                mensaje = (
-                    f"Hola, vi '{prod['nombre']}' (${prod['precio_venta']:,.0f} COP) "
-                    f"en {nombre_tienda} y quiero más información."
-                )
-                wa_url = (
-                    f"https://wa.me/{whatsapp_num.strip()}?text={urllib.parse.quote(mensaje)}"
-                )
-                st.link_button("Pedir por WhatsApp", wa_url, use_container_width=True)
-
-with tab2:
-    st.subheader("Agregar un nuevo producto al catálogo")
-    with st.form("form_nuevo_producto", clear_on_submit=True):
-        nombre_prod = st.text_input("Nombre del producto *")
-        categoria_prod = st.text_input(
-            "Categoría", value="Suplementos / Fitness"
-        )
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            precio_prod = st.number_input(
-                "Precio de venta (COP)", min_value=0, value=90000, step=1000
-            )
-        with col2:
-            costo_prod = st.number_input(
-                "Costo proveedor (COP)", min_value=0, value=50000, step=1000
-            )
-        with col3:
-            flete_prod = st.number_input(
-                "Flete estimado (COP)", min_value=0, value=14000, step=1000
-            )
-        desc_prod = st.text_area(
-            "Descripción corta",
-            placeholder="Ej. Presentación, uso recomendado o detalle clave...",
-        )
-        enviado = st.form_submit_button("Guardar producto en el catálogo")
-
-    if enviado:
-        if not nombre_prod.strip():
-            st.info("Escribe un nombre para el producto antes de guardarlo.")
-        else:
-            nuevo = {
-                "nombre": nombre_prod.strip(),
-                "categoria": categoria_prod.strip() or "General",
-                "precio_venta": int(precio_prod),
-                "costo_proveedor": int(costo_prod),
-                "flete": int(flete_prod),
-                "descripcion": desc_prod.strip()
-                or "Producto disponible bajo pedido.",
-            }
-            st.session_state.productos.append(nuevo)
-            guardar_productos(st.session_state.productos)
-            st.success(f"Listo, compa: '{nuevo['nombre']}' se agregó al catálogo.")
-
-with tab3:
-    st.subheader("Simulador de ganancia por unidad")
-    opciones_nombres = ["Manual / Personalizado"] + [
-        p["nombre"] for p in st.session_state.productos
+productos = st.session_state.productos
+if busqueda.strip():
+    q = busqueda.strip().lower()
+    productos_filtrados = [
+        p
+        for p in productos
+        if q in str(p.get("nombre", "")).lower()
+        or q in str(p.get("categoria", "")).lower()
+        or q in str(p.get("descripcion", "")).lower()
     ]
-    seleccion = st.selectbox("Cargar datos de un producto del catálogo", opciones_nombres)
+else:
+    productos_filtrados = productos
 
-    base_precio, base_costo, base_flete = 95000, 50000, 15000
-    if seleccion != "Manual / Personalizado":
-        encontrado = next(
-            (p for p in st.session_state.productos if p["nombre"] == seleccion), None
-        )
-        if encontrado:
-            base_precio = int(encontrado["precio_venta"])
-            base_costo = int(encontrado["costo_proveedor"])
-            base_flete = int(encontrado["flete"])
+st.subheader("Productos")
+if not productos_filtrados:
+    st.info("No encontramos productos con esa búsqueda.")
+else:
+    cols = st.columns(3)
+    for idx, prod in enumerate(productos_filtrados):
+        with cols[idx % 3]:
+            render_imagen_producto(prod.get("imagen", ""), prod["nombre"])
+            st.markdown(f"### {prod['nombre']}")
+            st.write(f"**Categoría:** {prod['categoria']}")
+            st.write(prod["descripcion"])
+            st.markdown(f"**Precio:** ${int(prod['precio_venta']):,.0f} COP")
 
-    col_a, col_b = st.columns(2)
-    with col_a:
-        precio_venta = st.number_input(
-            "Precio de venta al cliente (COP)",
-            min_value=0,
-            value=base_precio,
-            step=1000,
-        )
-        costo_prod = st.number_input(
-            "Costo del producto con proveedor (COP)",
-            min_value=0,
-            value=base_costo,
-            step=1000,
-        )
-        flete = st.number_input(
-            "Costo de envío / flete (COP)",
-            min_value=0,
-            value=base_flete,
-            step=1000,
-        )
-    with col_b:
-        pauta_por_venta = st.number_input(
-            "Costo estimado de anuncios por venta (COP)",
-            min_value=0,
-            value=12000,
-            step=1000,
-        )
-        reserva_novedades = st.number_input(
-            "Colchón por devoluciones / novedades (COP)",
-            min_value=0,
-            value=3000,
-            step=500,
-        )
+            mensaje = (
+                f"Hola, vi '{prod['nombre']}' (${int(prod['precio_venta']):,.0f} COP) "
+                f"en {nombre_tienda} y quiero más información."
+            )
+            wa_url = (
+                f"https://wa.me/{whatsapp_num}?text={urllib.parse.quote(mensaje)}"
+            )
+            st.link_button("Pedir por WhatsApp", wa_url, use_container_width=True)
 
-    margen_bruto = precio_venta - costo_prod - flete
-    ganancia_neta = margen_bruto - pauta_por_venta - reserva_novedades
-    pct_margen = (ganancia_neta / precio_venta * 100) if precio_venta > 0 else 0.0
-
+# Zona privada: solo visible cuando entras con tu clave de admin
+if st.session_state.es_admin:
     st.divider()
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Margen antes de pauta/novedades", f"${margen_bruto:,.0f} COP")
-    m2.metric("Ganancia neta estimada", f"${ganancia_neta:,.0f} COP")
-    m3.metric("Margen neto (%)", f"{pct_margen:.1f}%")
+    st.header("Panel privado — Capacho droop")
+    admin_tab1, admin_tab2 = st.tabs(["➕ Agregar Producto", "🧮 Calculadora de Margen"])
 
-    if ganancia_neta <= 0:
-        st.info(
-            "Con estos números la ganancia neta está en cero o es negativa; sube el precio de venta o ajusta flete/pauta."
-        )
+    with admin_tab1:
+        st.subheader("Nuevo producto")
+        with st.form("form_nuevo_producto_admin", clear_on_submit=True):
+            nombre_prod = st.text_input("Nombre del producto *")
+            categoria_prod = st.text_input("Categoría", value="Suplementos / Fitness")
+
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                precio_prod = st.number_input(
+                    "Precio de venta (COP) *",
+                    min_value=0,
+                    value=95000,
+                    step=1000,
+                )
+            with c2:
+                costo_prod = st.number_input(
+                    "Costo proveedor (COP)",
+                    min_value=0,
+                    value=50000,
+                    step=1000,
+                )
+            with c3:
+                flete_prod = st.number_input(
+                    "Flete estimado (COP)",
+                    min_value=0,
+                    value=14000,
+                    step=1000,
+                )
+
+            url_img = st.text_input(
+                "URL de la imagen del producto (recomendado)",
+                placeholder="https://...",
+            )
+            archivo_img = st.file_uploader(
+                "O sube una imagen desde tu dispositivo",
+                type=["png", "jpg", "jpeg", "webp"],
+            )
+            desc_prod = st.text_area(
+                "Descripción",
+                placeholder="Detalles, presentación o beneficio principal...",
+            )
+
+            guardar_btn = st.form_submit_button("Guardar producto")
+
+        if guardar_btn:
+            if not nombre_prod.strip():
+                st.info("Ponle un nombre al producto antes de guardarlo.")
+            else:
+                imagen_final = url_img.strip()
+                if not imagen_final and archivo_img is not None:
+                    imagen_final = archivo_a_data_uri(archivo_img)
+
+                nuevo_prod = {
+                    "nombre": nombre_prod.strip(),
+                    "categoria": categoria_prod.strip() or "General",
+                    "precio_venta": int(precio_prod),
+                    "costo_proveedor": int(costo_prod),
+                    "flete": int(flete_prod),
+                    "descripcion": desc_prod.strip()
+                    or "Producto disponible bajo pedido.",
+                    "imagen": imagen_final,
+                }
+                st.session_state.productos.append(nuevo_prod)
+                guardar_productos(st.session_state.productos)
+                st.success(f"Listo, compa: se agregó '{nuevo_prod['nombre']}'.")
+                st.rerun()
+
+    with admin_tab2:
+        st.subheader("Calculadora de margen")
+        opciones = ["Manual"] + [p["nombre"] for p in st.session_state.productos]
+        elegido = st.selectbox("Cargar producto", opciones)
+
+        p_base, c_base, f_base = 95000, 50000, 15000
+        if elegido != "Manual":
+            prod_sel = next(
+                (p for p in st.session_state.productos if p["nombre"] == elegido), None
+            )
+            if prod_sel:
+                p_base = int(prod_sel.get("precio_venta", 95000))
+                c_base = int(prod_sel.get("costo_proveedor", 50000))
+                f_base = int(prod_sel.get("flete", 15000))
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            precio_v = st.number_input(
+                "Precio de venta (COP)", min_value=0, value=p_base, step=1000
+            )
+            costo_p = st.number_input(
+                "Costo proveedor (COP)", min_value=0, value=c_base, step=1000
+            )
+            flete_v = st.number_input(
+                "Flete / envío (COP)", min_value=0, value=f_base, step=1000
+            )
+        with col_b:
+            pauta_v = st.number_input(
+                "Anuncios por venta (COP)", min_value=0, value=12000, step=1000
+            )
+            novedades_v = st.number_input(
+                "Colchón novedades / devoluciones (COP)",
+                min_value=0,
+                value=3000,
+                step=500,
+            )
+
+        margen_bruto = precio_v - costo_p - flete_v
+        ganancia_neta = margen_bruto - pauta_v - novedades_v
+        pct = (ganancia_neta / precio_v * 100) if precio_v > 0 else 0.0
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Margen antes de pauta/novedades", f"${margen_bruto:,.0f} COP")
+        m2.metric("Ganancia neta estimada", f"${ganancia_neta:,.0f} COP")
+        m3.metric("Margen neto (%)", f"{pct:.1f}%")
+
+        if ganancia_neta <= 0:
+            st.info(
+                "Con estos valores la ganancia neta está en cero o es negativa; ajusta precio, flete o pauta."
+            )
