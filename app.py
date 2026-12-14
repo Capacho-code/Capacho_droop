@@ -1,4 +1,5 @@
 import base64
+from difflib import SequenceMatcher
 import json
 from pathlib import Path
 import urllib.parse
@@ -105,6 +106,51 @@ def eliminar_producto(indice: int) -> None:
         guardar_productos(st.session_state.productos)
 
 
+def obtener_sugerencias(consulta: str, productos: list[dict], limite: int = 5) -> list[dict]:
+    q = consulta.strip().lower()
+    if not q or not productos:
+        return []
+
+    coincidencias_directas = []
+    similares = []
+
+    for prod in productos:
+        nombre = str(prod.get("nombre", ""))
+        categoria = str(prod.get("categoria", ""))
+        descripcion = str(prod.get("descripcion", ""))
+        nombre_l = nombre.lower()
+        texto_l = f"{nombre} {categoria} {descripcion}".lower()
+
+        if q in texto_l:
+            prioridad = 0 if q in nombre_l else 1
+            coincidencias_directas.append((prioridad, nombre))
+        else:
+            ratio_nombre = SequenceMatcher(None, q, nombre_l).ratio()
+            palabras = nombre_l.split() + categoria.lower().split()
+            ratio_palabras = max(
+                [SequenceMatcher(None, q, p).ratio() for p in palabras],
+                default=0.0,
+            )
+            score = max(ratio_nombre, ratio_palabras)
+            if score >= 0.45:
+                similares.append((score, nombre))
+
+    coincidencias_directas.sort(key=lambda x: (x[0], x[1]))
+    similares.sort(key=lambda x: (-x[0], x[1]))
+
+    nombres_ordenados = []
+    vistos = set()
+    for _, nom in coincidencias_directas + similares:
+        if nom not in vistos:
+            vistos.add(nom)
+            nombres_ordenados.append(nom)
+        if len(nombres_ordenados) >= limite:
+            break
+
+    mapa_prod = {str(p.get("nombre", "")): p for p in productos}
+    return [mapa_prod[n] for n in nombres_ordenados if n in mapa_prod]
+
+
 def archivo_a_data_uri(uploaded_file) -> str:
     raw = uploaded_file.getvalue()
     mime = uploaded_file.type or "image/jpeg"
@@ -130,6 +176,8 @@ if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
+if "busqueda_texto" not in st.session_state:
+    st.session_state.busqueda_texto = ""
 
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
@@ -158,12 +206,36 @@ st.title(nombre_tienda)
 st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 
 # Barra de búsqueda visible para todos
-busqueda = st.text_input(
-    "Buscar producto",
-    placeholder="Escribe el nombre o categoría (ej. creatina, proteína, fitness)...",
-)
+col_busq, col_limpiar = st.columns([5, 1])
+with col_busq:
+    busqueda = st.text_input(
+        "Buscar producto",
+        key="busqueda_texto",
+        placeholder="Escribe el nombre o categoría (ej. creatina, proteína, fitness)...",
+    )
+with col_limpiar:
+    st.write("")
+    st.write("")
+    if st.session_state.busqueda_texto.strip():
+        if st.button("Limpiar", use_container_width=True):
+            st.session_state.busqueda_texto = ""
+            st.rerun()
 
 productos = st.session_state.productos
+sugerencias = obtener_sugerencias(busqueda, productos, limite=5)
+
+# Sugerencias tipo autocompletado cuando el usuario escribe
+if busqueda.strip():
+    if sugerencias:
+        st.caption("Posibilidades en el catálogo (toca una para filtrar exacto):")
+        sug_cols = st.columns(min(len(sugerencias), 3))
+        for i, sug in enumerate(sugerencias):
+            with sug_cols[i % len(sug_cols)]:
+                etiqueta = f"🔎 {sug['nombre']} — ${int(sug['precio_venta']):,.0f}"
+                if st.button(etiqueta, key=f"sug_{i}_{sug['nombre']}", use_container_width=True):
+                    st.session_state.busqueda_texto = sug["nombre"]
+                    st.rerun()
+
 if busqueda.strip():
     q = busqueda.strip().lower()
     productos_filtrados = [
@@ -173,6 +245,8 @@ if busqueda.strip():
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
+    if not productos_filtrados and sugerencias:
+        productos_filtrados = sugerencias
 else:
     productos_filtrados = productos
 
