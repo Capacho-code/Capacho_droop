@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import urllib.parse
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Capacho droop",
@@ -11,7 +12,6 @@ st.set_page_config(
     layout="wide",
 )
 
-# Estilo limpio sin bordes rojos en inputs activos o avisos
 st.markdown(
     """
     <style>
@@ -106,51 +106,6 @@ def eliminar_producto(indice: int) -> None:
         guardar_productos(st.session_state.productos)
 
 
-def obtener_sugerencias(consulta: str, productos: list[dict], limite: int = 5) -> list[dict]:
-    q = consulta.strip().lower()
-    if not q or not productos:
-        return []
-
-    coincidencias_directas = []
-    similares = []
-
-    for prod in productos:
-        nombre = str(prod.get("nombre", ""))
-        categoria = str(prod.get("categoria", ""))
-        descripcion = str(prod.get("descripcion", ""))
-        nombre_l = nombre.lower()
-        texto_l = f"{nombre} {categoria} {descripcion}".lower()
-
-        if q in texto_l:
-            prioridad = 0 if q in nombre_l else 1
-            coincidencias_directas.append((prioridad, nombre))
-        else:
-            ratio_nombre = SequenceMatcher(None, q, nombre_l).ratio()
-            palabras = nombre_l.split() + categoria.lower().split()
-            ratio_palabras = max(
-                [SequenceMatcher(None, q, p).ratio() for p in palabras],
-                default=0.0,
-            )
-            score = max(ratio_nombre, ratio_palabras)
-            if score >= 0.45:
-                similares.append((score, nombre))
-
-    coincidencias_directas.sort(key=lambda x: (x[0], x[1]))
-    similares.sort(key=lambda x: (-x[0], x[1]))
-
-    nombres_ordenados = []
-    vistos = set()
-    for _, nom in coincidencias_directas + similares:
-        if nom not in vistos:
-            vistos.add(nom)
-            nombres_ordenados.append(nom)
-        if len(nombres_ordenados) >= limite:
-            break
-
-    mapa_prod = {str(p.get("nombre", "")): p for p in productos}
-    return [mapa_prod[n] for n in nombres_ordenados if n in mapa_prod]
-
-
 def archivo_a_data_uri(uploaded_file) -> str:
     raw = uploaded_file.getvalue()
     mime = uploaded_file.type or "image/jpeg"
@@ -172,12 +127,164 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
         )
 
 
+def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
+    items_json = json.dumps(
+        [
+            {
+                "nombre": str(p.get("nombre", "")),
+                "categoria": str(p.get("categoria", "")),
+                "precio": f"${int(p.get('precio_venta', 0)):,.0f} COP",
+            }
+            for p in productos
+        ],
+        ensure_ascii=False,
+    )
+    inicial_json = json.dumps(valor_inicial, ensure_ascii=False)
+
+    html = f"""
+    <div style="font-family: sans-serif; position: relative;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+            <input
+                id="live-search-input"
+                type="text"
+                value={inicial_json}
+                placeholder="Escribe mientras buscas (ej. creatina, proteína, fitness)..."
+                autocomplete="off"
+                style="
+                    flex: 1;
+                    padding: 10px 14px;
+                    font-size: 15px;
+                    border-radius: 8px;
+                    border: 1px solid #4b5563;
+                    background: #1f2937;
+                    color: #f9fafb;
+                    outline: none;
+                "
+            />
+            <button
+                id="live-clear-btn"
+                type="button"
+                style="
+                    padding: 10px 14px;
+                    font-size: 14px;
+                    border-radius: 8px;
+                    border: 1px solid #4b5563;
+                    background: #374151;
+                    color: #f9fafb;
+                    cursor: pointer;
+                "
+            >Limpiar</button>
+        </div>
+        <div
+            id="live-suggestions"
+            style="
+                margin-top: 6px;
+                border-radius: 8px;
+                border: 1px solid #374151;
+                background: #111827;
+                color: #f9fafb;
+                display: none;
+                overflow: hidden;
+            "
+        ></div>
+    </div>
+
+    <script>
+        const productos = {items_json};
+        const input = document.getElementById("live-search-input");
+        const clearBtn = document.getElementById("live-clear-btn");
+        const box = document.getElementById("live-suggestions");
+
+        function aplicarFiltro(valor) {{
+            const url = new URL(window.parent.location.href);
+            const limpio = (valor || "").trim();
+            if (limpio) {{
+                url.searchParams.set("q", limpio);
+            }} else {{
+                url.searchParams.delete("q");
+            }}
+            window.parent.location.assign(url.toString());
+        }}
+
+        function renderSugerencias() {{
+            const q = input.value.trim().toLowerCase();
+            if (!q) {{
+                box.style.display = "none";
+                box.innerHTML = "";
+                return;
+            }}
+
+            const matches = productos.filter(p =>
+                p.nombre.toLowerCase().includes(q) ||
+                p.categoria.toLowerCase().includes(q)
+            ).slice(0, 5);
+
+            if (matches.length === 0) {{
+                box.style.display = "block";
+                box.innerHTML = `<div style="padding: 10px 14px; font-size: 13px; color: #9ca3af;">Sin coincidencias directas para "${{input.value}}"</div>`;
+                return;
+            }}
+
+            box.style.display = "block";
+            box.innerHTML = matches.map(m => `
+                <div
+                    class="sug-item"
+                    data-val="${{m.nombre.replace(/"/g, "&quot;")}}"
+                    style="
+                        padding: 10px 14px;
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                        cursor: pointer;
+                        border-bottom: 1px solid #1f2937;
+                        font-size: 14px;
+                    "
+                    onmouseover="this.style.background='#1f2937'"
+                    onmouseout="this.style.background='transparent'"
+                >
+                    <span>🔎 <strong>${{m.nombre}}</strong> <small style="color:#9ca3af;">(${{m.categoria}})</small></span>
+                    <span style="color:#60a5fa; font-weight:600;">${{m.precio}}</span>
+                </div>
+            `).join("");
+
+            document.querySelectorAll(".sug-item").forEach(el => {{
+                el.addEventListener("click", () => {{
+                    const chosen = el.getAttribute("data-val");
+                    input.value = chosen;
+                    aplicarFiltro(chosen);
+                }});
+            }});
+        }}
+
+        input.addEventListener("input", renderSugerencias);
+        input.addEventListener("keydown", (e) => {{
+            if (e.key === "Enter") {{
+                e.preventDefault();
+                aplicarFiltro(input.value);
+            }}
+        }});
+        clearBtn.addEventListener("click", () => {{
+            input.value = "";
+            renderSugerencias();
+            aplicarFiltro("");
+        }});
+
+        if (input.value.trim()) {{
+            renderSugerencias();
+        }}
+    </script>
+    """
+    components.html(html, height=235)
+
+
 if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
-if "busqueda_texto" not in st.session_state:
-    st.session_state.busqueda_texto = ""
+
+query_q = st.query_params.get("q", "")
+if isinstance(query_q, list):
+    query_q = query_q[0] if query_q else ""
 
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
@@ -205,39 +312,12 @@ with st.sidebar:
 st.title(nombre_tienda)
 st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 
-# Barra de búsqueda visible para todos
-col_busq, col_limpiar = st.columns([5, 1])
-with col_busq:
-    busqueda = st.text_input(
-        "Buscar producto",
-        key="busqueda_texto",
-        placeholder="Escribe el nombre o categoría (ej. creatina, proteína, fitness)...",
-    )
-with col_limpiar:
-    st.write("")
-    st.write("")
-    if st.session_state.busqueda_texto.strip():
-        if st.button("Limpiar", use_container_width=True):
-            st.session_state.busqueda_texto = ""
-            st.rerun()
-
+st.markdown("**Buscar producto**")
 productos = st.session_state.productos
-sugerencias = obtener_sugerencias(busqueda, productos, limite=5)
+buscador_en_vivo(productos, query_q)
 
-# Sugerencias tipo autocompletado cuando el usuario escribe
-if busqueda.strip():
-    if sugerencias:
-        st.caption("Posibilidades en el catálogo (toca una para filtrar exacto):")
-        sug_cols = st.columns(min(len(sugerencias), 3))
-        for i, sug in enumerate(sugerencias):
-            with sug_cols[i % len(sug_cols)]:
-                etiqueta = f"🔎 {sug['nombre']} — ${int(sug['precio_venta']):,.0f}"
-                if st.button(etiqueta, key=f"sug_{i}_{sug['nombre']}", use_container_width=True):
-                    st.session_state.busqueda_texto = sug["nombre"]
-                    st.rerun()
-
-if busqueda.strip():
-    q = busqueda.strip().lower()
+if query_q.strip():
+    q = query_q.strip().lower()
     productos_filtrados = [
         p
         for p in productos
@@ -245,8 +325,6 @@ if busqueda.strip():
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
-    if not productos_filtrados and sugerencias:
-        productos_filtrados = sugerencias
 else:
     productos_filtrados = productos
 
