@@ -1,8 +1,8 @@
-import base64
-from difflib import SequenceMatcher
 import json
 from pathlib import Path
 import urllib.parse
+import base64
+import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -47,7 +47,6 @@ st.markdown(
 )
 
 CATALOGO_PATH = Path("productos.json")
-CLAVE_ADMIN_DEFAULT = "capacho2026"
 
 PRODUCTOS_BASE = [
     {
@@ -71,21 +70,120 @@ PRODUCTOS_BASE = [
 ]
 
 
+def get_secret(key: str, default: str = "") -> str:
+    try:
+        val = st.secrets.get(key, default)
+        return str(val).strip() if val is not None else default
+    except Exception:
+        return default
+
+
+GITHUB_TOKEN = get_secret("GITHUB_TOKEN", "")
+GITHUB_REPO = get_secret("GITHUB_REPO", "")
+GITHUB_FILE = get_secret("GITHUB_FILE", "productos.json")
+GITHUB_BRANCH = get_secret("GITHUB_BRANCH", "main")
+CLAVE_ADMIN = get_secret("CLAVE_ADMIN", "capacho2026")
+
+
+def normalizar_lista(data) -> list[dict]:
+    if not isinstance(data, list):
+        return []
+    limpia = []
+    for item in data:
+        if isinstance(item, dict):
+            fila = dict(item)
+            fila.setdefault("nombre", "Producto")
+            fila.setdefault("imagen", "")
+            fila.setdefault("categoria", "General")
+            fila.setdefault("descripcion", "Producto disponible bajo pedido.")
+            fila.setdefault("precio_venta", 0)
+            fila.setdefault("costo_proveedor", 0)
+            fila.setdefault("flete", 0)
+            limpia.append(fila)
+    return limpia
+
+
+def github_headers() -> dict:
+    return {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def cargar_desde_github() -> tuple[list[dict] | None, str | None]:
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        return None, None
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE}"
+    params = {"ref": GITHUB_BRANCH}
+    resp = requests.get(url, headers=github_headers(), params=params, timeout=15)
+    if resp.status_code == 200:
+        payload = resp.json()
+        sha = payload.get("sha")
+        contenido_b64 = payload.get("content", "")
+        texto = base64.b64decode(contenido_b64).decode("utf-8")
+        data = normalizar_lista(json.loads(texto))
+        return data, sha
+    if resp.status_code == 404:
+        return [], None
+    raise RuntimeError(f"Error leyendo GitHub ({resp.status_code}): {resp.text}")
+
+
+def guardar_en_github(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        return False, "Falta configurar GITHUB_TOKEN o GITHUB_REPO en Streamlit Secrets."
+
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE}"
+    params = {"ref": GITHUB_BRANCH}
+    sha_actual = None
+
+    get_resp = requests.get(url, headers=github_headers(), params=params, timeout=15)
+    if get_resp.status_code == 200:
+        sha_actual = get_resp.json().get("sha")
+    elif get_resp.status_code not in (200, 404):
+        return False, f"No se pudo consultar el archivo en GitHub ({get_resp.status_code})."
+
+    contenido_texto = json.dumps(lista, ensure_ascii=False, indent=2) + "\n"
+    contenido_b64 = base64.b64encode(contenido_texto.encode("utf-8")).decode("utf-8")
+
+    body = {
+        "message": mensaje_commit,
+        "content": contenido_b64,
+        "branch": GITHUB_BRANCH,
+    }
+    if sha_actual:
+        body["sha"] = sha_actual
+
+    put_resp = requests.put(url, headers=github_headers(), json=body, timeout=15)
+    if put_resp.status_code in (200, 201):
+        nuevo_sha = put_resp.json().get("content", {}).get("sha")
+        if nuevo_sha:
+            st.session_state.github_sha = nuevo_sha
+        return True, "Guardado permanente en GitHub."
+    return False, f"Error al escribir en GitHub ({put_resp.status_code}): {put_resp.text}"
+
+
 def cargar_productos() -> list[dict]:
+    try:
+        data_gh, sha_gh = cargar_desde_github()
+        if data_gh is not None:
+            st.session_state.github_sha = sha_gh
+            CATALOGO_PATH.write_text(
+                json.dumps(data_gh, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            return data_gh
+    except Exception as exc:
+        st.session_state.sync_aviso = f"Aviso GitHub: {exc}"
+
     if CATALOGO_PATH.exists():
         try:
-            data = json.loads(CATALOGO_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, list) and len(data) > 0:
-                for item in data:
-                    item.setdefault("imagen", "")
-                    item.setdefault("categoria", "General")
-                    item.setdefault("descripcion", "Producto disponible bajo pedido.")
-                    item.setdefault("precio_venta", 0)
-                    item.setdefault("costo_proveedor", 0)
-                    item.setdefault("flete", 0)
+            data = normalizar_lista(json.loads(CATALOGO_PATH.read_text(encoding="utf-8")))
+            if len(data) > 0:
                 return data
         except Exception:
             pass
+
     CATALOGO_PATH.write_text(
         json.dumps(PRODUCTOS_BASE, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -93,24 +191,24 @@ def cargar_productos() -> list[dict]:
     return [dict(p) for p in PRODUCTOS_BASE]
 
 
-def guardar_productos(lista: list[dict]) -> None:
+def persistir_catalogo(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
     CATALOGO_PATH.write_text(
         json.dumps(lista, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    ok, msg = guardar_en_github(lista, mensaje_commit)
+    return ok, msg
 
 
-def eliminar_producto(indice: int) -> None:
+def eliminar_producto(indice: int) -> tuple[bool, str]:
     if 0 <= indice < len(st.session_state.productos):
-        st.session_state.productos.pop(indice)
-        guardar_productos(st.session_state.productos)
-
-
-def archivo_a_data_uri(uploaded_file) -> str:
-    raw = uploaded_file.getvalue()
-    mime = uploaded_file.type or "image/jpeg"
-    b64 = base64.b64encode(raw).decode("utf-8")
-    return f"data:{mime};base64,{b64}"
+        eliminado = st.session_state.productos.pop(indice)
+        nombre_el = eliminado.get("nombre", "producto")
+        return persistir_catalogo(
+            st.session_state.productos,
+            f"Eliminar producto: {nombre_el}",
+        )
+    return False, "Índice inválido."
 
 
 def render_imagen_producto(imagen: str, nombre: str) -> None:
@@ -122,7 +220,7 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
         )
     else:
         st.markdown(
-            '<div class="card-img-box"><span>Sin foto aún</span></div>',
+            '<div class="card-img-box"><span>Sin foto</span></div>',
             unsafe_allow_html=True,
         )
 
@@ -221,7 +319,7 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
 
             if (matches.length === 0) {{
                 box.style.display = "block";
-                box.innerHTML = `<div style="padding: 10px 14px; font-size: 13px; color: #9ca3af;">Sin coincidencias directas para "${{input.value}}"</div>`;
+                box.innerHTML = `<div style="padding: 10px 14px; font-size: 13px; color: #9ca3af;">Sin coincidencias para "${{input.value}}"</div>`;
                 return;
             }}
 
@@ -281,6 +379,8 @@ if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
+if "sync_aviso" not in st.session_state:
+    st.session_state.sync_aviso = ""
 
 query_q = st.query_params.get("q", "")
 if isinstance(query_q, list):
@@ -298,7 +398,7 @@ with st.sidebar:
             placeholder="Escribe tu clave",
         )
         if st.button("Entrar a modo admin", use_container_width=True):
-            if clave_ingresada == CLAVE_ADMIN_DEFAULT:
+            if clave_ingresada == CLAVE_ADMIN:
                 st.session_state.es_admin = True
                 st.rerun()
             else:
@@ -350,16 +450,24 @@ else:
             )
             st.link_button("Pedir por WhatsApp", wa_url, use_container_width=True)
 
-# Zona privada: solo visible cuando entras con tu clave de admin
+# Panel privado solo visible para el dueño autenticado
 if st.session_state.es_admin:
     st.divider()
     st.header("Panel privado — Capacho droop")
+
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        st.info(
+            "Para guardar cambios permanentes en productos.json dentro de GitHub, configura GITHUB_TOKEN y GITHUB_REPO en Streamlit Secrets."
+        )
+    elif st.session_state.sync_aviso:
+        st.info(st.session_state.sync_aviso)
+
     admin_tab1, admin_tab2, admin_tab3 = st.tabs(
         ["➕ Agregar Producto", "🧮 Calculadora de Margen", "🗑️ Eliminar Producto"]
     )
 
     with admin_tab1:
-        st.subheader("Nuevo producto")
+        st.subheader("Nuevo producto (se guarda directo en productos.json)")
         with st.form("form_nuevo_producto_admin", clear_on_submit=True):
             nombre_prod = st.text_input("Nombre del producto *")
             categoria_prod = st.text_input("Categoría", value="Suplementos / Fitness")
@@ -388,12 +496,8 @@ if st.session_state.es_admin:
                 )
 
             url_img = st.text_input(
-                "URL de la imagen del producto (recomendado)",
+                "URL de la imagen del producto",
                 placeholder="https://...",
-            )
-            archivo_img = st.file_uploader(
-                "O sube una imagen desde tu dispositivo",
-                type=["png", "jpg", "jpeg", "webp"],
             )
             desc_prod = st.text_area(
                 "Descripción",
@@ -406,10 +510,6 @@ if st.session_state.es_admin:
             if not nombre_prod.strip():
                 st.info("Ponle un nombre al producto antes de guardarlo.")
             else:
-                imagen_final = url_img.strip()
-                if not imagen_final and archivo_img is not None:
-                    imagen_final = archivo_a_data_uri(archivo_img)
-
                 nuevo_prod = {
                     "nombre": nombre_prod.strip(),
                     "categoria": categoria_prod.strip() or "General",
@@ -418,11 +518,17 @@ if st.session_state.es_admin:
                     "flete": int(flete_prod),
                     "descripcion": desc_prod.strip()
                     or "Producto disponible bajo pedido.",
-                    "imagen": imagen_final,
+                    "imagen": url_img.strip(),
                 }
                 st.session_state.productos.append(nuevo_prod)
-                guardar_productos(st.session_state.productos)
-                st.success(f"Listo, compa: se agregó '{nuevo_prod['nombre']}'.")
+                ok, msg = persistir_catalogo(
+                    st.session_state.productos,
+                    f"Agregar producto: {nuevo_prod['nombre']}",
+                )
+                if ok:
+                    st.success(f"Listo, compa: '{nuevo_prod['nombre']}' quedó guardado en GitHub.")
+                else:
+                    st.info(f"Se agregó en la sesión actual, pero revisa el guardado en GitHub: {msg}")
                 st.rerun()
 
     with admin_tab2:
@@ -490,6 +596,9 @@ if st.session_state.es_admin:
                     )
                 with col_btn:
                     if st.button("Eliminar", key=f"del_prod_{idx}", use_container_width=True):
-                        eliminar_producto(idx)
-                        st.success(f"Se eliminó '{prod['nombre']}'.")
+                        ok, msg = eliminar_producto(idx)
+                        if ok:
+                            st.success(f"Se eliminó '{prod['nombre']}' de productos.json.")
+                        else:
+                            st.info(f"Se quitó de la lista, pero revisa GitHub: {msg}")
                         st.rerun()
