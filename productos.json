@@ -1,14 +1,5 @@
 [
   {
-    "nombre": "Proteína Whey 2 lb",
-    "categoria": "Suplementos / Fitness",
-    "precio_venta": 165000,
-    "costo_proveedor": 105000,
-    "flete": 16000,
-    "descripcion": "Suplemento proteico en polvo para apoyo post-entrenamiento.",
-    "imagen": ""
-  },
-  {
     "nombre": "papayanol",
     "categoria": "Suplementos / Fitness",
     "precio_venta": 95000,
