@@ -1,14 +1,5 @@
 [
   {
-    "nombre": "Creatina Monohidratada 300g",
-    "categoria": "Suplementos / Fitness",
-    "precio_venta": 95000,
-    "costo_proveedor": 52000,
-    "flete": 14000,
-    "descripcion": "Presentación de 300g para rutinas de fuerza y rendimiento.",
-    "imagen": ""
-  },
-  {
     "nombre": "Proteína Whey 2 lb",
     "categoria": "Suplementos / Fitness",
     "precio_venta": 165000,
