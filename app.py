@@ -591,49 +591,70 @@ def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, s
                 st.rerun()
 
 
-def activar_clic_imagen_en_tarjeta(btn_key: str, nombre_prod: str, imgs: list[str], idx_actual: int, state_key: str) -> None:
-    """Convierte el botón asociado a la tarjeta en un disparador invisible sobre la imagen sin recargar la página."""
-    json_key = json.dumps(btn_key)
-    json_nombre = json.dumps(nombre_prod)
-    json_imgs = json.dumps(imgs)
-    json_idx = json.dumps(idx_actual)
-    json_state_k = json.dumps(state_key)
-
+def montar_boton_invisible_sobre_imagen(marcador: str) -> None:
+    """Busca el botón justo debajo de la imagen y lo hace invisible del tamaño de la foto sin recargar la página."""
+    json_marcador = json.dumps(marcador)
     html_trigger = f"""
     <script>
       (function() {{
-        const BTN_KEY = {json_key};
-        const NOME = {json_nombre};
-        const IMGS = {json_imgs};
-        const IDX = {json_idx};
-        const ST_K = {json_state_k};
+        const MARKER = {json_marcador};
         const doc = window.parent ? window.parent.document : document;
 
-        function bindImgToButton() {{
-          const allButtons = doc.querySelectorAll('button');
-          let targetBtn = null;
-          for (const b of allButtons) {{
-            if (b.dataset && b.dataset.imgTrigger === BTN_KEY) {{
-              targetBtn = b;
-              break;
-            }}
-            const testId = b.getAttribute('data-testid') || '';
-            if (testId.includes(BTN_KEY) || (b.innerText && b.innerText.includes('__IMG_OPEN__:' + BTN_KEY))) {{
-              targetBtn = b;
-              b.dataset.imgTrigger = BTN_KEY;
-              const wrap = b.closest('[data-testid="stButton"]');
-              if (wrap) {{
-                wrap.style.cssText = "position:relative; margin-top:-246px; height:240px; width:100%; z-index:5; opacity:0; cursor:pointer;";
+        function placeButtonOverImage() {{
+          const buttons = doc.querySelectorAll('button');
+          for (const btn of buttons) {{
+            if (btn.innerText && btn.innerText.trim() === MARKER) {{
+              btn.textContent = "";
+              btn.setAttribute("aria-label", "Abrir imagen");
+              const stBtn = btn.closest('[data-testid="stButton"]');
+              const colContainer = stBtn ? stBtn.parentElement : null;
+              if (!stBtn || !colContainer) return;
+
+              const imgBox = colContainer.querySelector('.card-img-box');
+              if (!imgBox) return;
+
+              const boxRect = imgBox.getBoundingClientRect();
+              const colRect = colContainer.getBoundingClientRect();
+              const topOffset = boxRect.top - colRect.top;
+              const leftOffset = boxRect.left - colRect.left;
+
+              stBtn.style.cssText = [
+                "position: absolute",
+                "top: " + topOffset + "px",
+                "left: " + leftOffset + "px",
+                "width: " + boxRect.width + "px",
+                "height: " + boxRect.height + "px",
+                "margin: 0",
+                "padding: 0",
+                "z-index: 6"
+              ].join(";") + ";";
+
+              btn.style.cssText = [
+                "width: 100%",
+                "height: 100%",
+                "min-height: 100%",
+                "background: transparent",
+                "border: none",
+                "box-shadow: none",
+                "color: transparent",
+                "cursor: pointer",
+                "padding: 0",
+                "margin: 0"
+              ].join(";") + ";";
+
+              const parentOfCol = colContainer.parentElement;
+              if (parentOfCol && getComputedStyle(parentOfCol).position === "static") {{
+                parentOfCol.style.position = "relative";
               }}
-              b.style.cssText = "width:100%; height:100%; cursor:pointer;";
-              break;
+              return;
             }}
           }}
         }}
 
-        bindImgToButton();
-        setTimeout(bindImgToButton, 120);
-        setTimeout(bindImgToButton, 400);
+        placeButtonOverImage();
+        setTimeout(placeButtonOverImage, 80);
+        setTimeout(placeButtonOverImage, 250);
+        setTimeout(placeButtonOverImage, 600);
       }})();
     </script>
     """
@@ -660,11 +681,11 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
         unsafe_allow_html=True,
     )
 
-    open_key = f"open_img_{clave_base}"
-    if st.button(f"__IMG_OPEN__:{open_key}", key=open_key, use_container_width=True):
+    marcador = f"__OPEN_IMG__{clave_base}"
+    if st.button(marcador, key=f"btn_img_{clave_base}", use_container_width=True):
         modal_imagen_completa(nombre, imgs, idx_actual, idx_key)
 
-    activar_clic_imagen_en_tarjeta(open_key, nombre, imgs, idx_actual, idx_key)
+    montar_boton_invisible_sobre_imagen(marcador)
 
     if len(imgs) > 1:
         c_prev, c_info, c_next = st.columns([1, 2, 1])
