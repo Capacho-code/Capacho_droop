@@ -498,6 +498,148 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
         )
 
 
+def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clave_suffix: str) -> None:
+    resenas_prod = obtener_resenas_producto(prod_nombre)
+    prom_act, cant_act = calcular_promedio_estrellas(prod_nombre)
+    resena_propia = buscar_resena_usuario(prod_nombre, usuario_actual_id)
+
+    with st.container(border=True):
+        col_r_head, col_r_close = st.columns([4, 1])
+        with col_r_head:
+            st.markdown(f"**Reseñas — {prod_nombre}**")
+            if cant_act > 0:
+                st.caption(f"Promedio: **{prom_act:.1f}/5** ({cant_act} calificación{'es' if cant_act != 1 else ''})")
+            else:
+                st.caption("Sin reseñas aún. ¡Deja la primera!")
+        with col_r_close:
+            if st.button("✖", key=f"cerrar_res_{clave_suffix}", use_container_width=True):
+                st.session_state.producto_resenas_abierto = None
+                st.rerun()
+
+        if resena_propia:
+            st.caption("Ya dejaste una reseña aquí (1 por usuario). Puedes editarla o borrarla:")
+            with st.form(f"form_editar_resena_{clave_suffix}_{resena_propia.get('id')}"):
+                est_actual = int(resena_propia.get("estrellas", 5))
+                estrellas_edit = st.selectbox(
+                    "Estrellas *",
+                    options=[5, 4, 3, 2, 1],
+                    index=[5, 4, 3, 2, 1].index(est_actual) if est_actual in [5, 4, 3, 2, 1] else 0,
+                    format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x})",
+                )
+                autor_edit = st.text_input(
+                    "Tu nombre (opcional)",
+                    value=str(resena_propia.get("autor", "Cliente")),
+                )
+                comentario_edit = st.text_area(
+                    f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
+                    value=str(resena_propia.get("comentario", "")),
+                    height=75,
+                )
+                st.caption(f"Palabras: {contar_palabras(comentario_edit)} / {MAX_PALABRAS_RESENA}")
+
+                b_guardar_ed, b_borrar_propia = st.columns(2)
+                with b_guardar_ed:
+                    guardar_ed_res = st.form_submit_button("Guardar edición")
+                with b_borrar_propia:
+                    borrar_ed_res = st.form_submit_button("Borrar mi reseña")
+
+            if guardar_ed_res:
+                n_palabras = contar_palabras(comentario_edit)
+                if n_palabras > MAX_PALABRAS_RESENA:
+                    st.error(
+                        f"Máximo {MAX_PALABRAS_RESENA} palabras (tienes {n_palabras})."
+                    )
+                elif contiene_insultos(autor_edit, comentario_edit):
+                    st.error("No se permiten groserías ni lenguaje ofensivo.")
+                else:
+                    for r in st.session_state.resenas:
+                        if r.get("id") == resena_propia.get("id"):
+                            r["autor"] = autor_edit.strip() or "Cliente"
+                            r["estrellas"] = int(estrellas_edit)
+                            r["comentario"] = comentario_edit.strip()
+                            r["fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M") + " (editada)"
+                    persistir_resenas(
+                        st.session_state.resenas,
+                        f"Editar reseña en {prod_nombre}",
+                    )
+                    st.success("Reseña actualizada.")
+                    st.rerun()
+
+            if borrar_ed_res:
+                eliminar_resena_por_id(resena_propia.get("id", ""))
+                st.success("Reseña eliminada.")
+                st.rerun()
+        else:
+            with st.form(f"form_nueva_resena_{clave_suffix}", clear_on_submit=True):
+                estrellas_sel = st.selectbox(
+                    "Calificación *",
+                    options=[5, 4, 3, 2, 1],
+                    format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x} estrella{'s' if x != 1 else ''})",
+                )
+                autor_res = st.text_input(
+                    "Tu nombre (opcional)",
+                    placeholder="Ej. Andrés, Cliente...",
+                )
+                comentario_res = st.text_area(
+                    f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
+                    placeholder="Escribe tu opinión (opcional)...",
+                    height=75,
+                )
+                enviar_res = st.form_submit_button("Publicar reseña")
+
+            if enviar_res:
+                n_palabras = contar_palabras(comentario_res)
+                if n_palabras > MAX_PALABRAS_RESENA:
+                    st.error(
+                        f"Máximo {MAX_PALABRAS_RESENA} palabras (tienes {n_palabras})."
+                    )
+                elif contiene_insultos(autor_res, comentario_res):
+                    st.error("No se permiten groserías ni lenguaje ofensivo.")
+                else:
+                    nueva_res = {
+                        "id": f"res-{uuid.uuid4().hex[:6]}",
+                        "producto_nombre": prod_nombre,
+                        "autor_id": usuario_actual_id,
+                        "autor": autor_res.strip() or "Cliente",
+                        "estrellas": int(estrellas_sel),
+                        "comentario": comentario_res.strip(),
+                        "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    }
+                    st.session_state.resenas.append(nueva_res)
+                    persistir_resenas(
+                        st.session_state.resenas,
+                        f"Nueva reseña ({estrellas_sel}★) en {prod_nombre}",
+                    )
+                    st.success("¡Reseña publicada!")
+                    st.rerun()
+
+        if resenas_prod:
+            st.markdown("**Opiniones**")
+            for r_item in reversed(resenas_prod):
+                est_num = int(r_item.get("estrellas", 5))
+                est_str = "★" * est_num + "☆" * (5 - est_num)
+                es_mia = r_item.get("autor_id") == usuario_actual_id
+                with st.container(border=True):
+                    c_txt, c_del = st.columns([5, 1] if st.session_state.es_admin else [1, 0.01])
+                    with c_txt:
+                        etiqueta_tu = " *(tú)*" if es_mia else ""
+                        st.markdown(
+                            f"**{r_item.get('autor', 'Cliente')}** · {est_str} ({est_num}/5){etiqueta_tu}"
+                        )
+                        st.caption(r_item.get("fecha", ""))
+                        if r_item.get("comentario"):
+                            st.write(r_item.get("comentario", ""))
+                    if st.session_state.es_admin:
+                        with c_del:
+                            if st.button(
+                                "🗑️",
+                                key=f"del_res_{clave_suffix}_{r_item.get('id')}",
+                                use_container_width=True,
+                            ):
+                                eliminar_resena_por_id(r_item.get("id", ""))
+                                st.rerun()
+
+
 # Identificador persistente por sesión/URL para limitar a 1 reseña por producto y permitir editarla
 if "usuario_id" not in st.session_state:
     uid_param = st.query_params.get("uid", "")
@@ -680,7 +822,7 @@ else:
             etiqueta_res = (
                 "▲ Ocultar reseñas"
                 if esta_abierto
-                else f"💬 Ver reseñas ({total_calif})"
+                else f"💬 Ver o crear reseñas ({total_calif})"
             )
             if st.button(
                 etiqueta_res,
@@ -692,165 +834,12 @@ else:
                 )
                 st.rerun()
 
-# Sección desplegable de reseñas y calificación debajo del catálogo
-if st.session_state.producto_resenas_abierto:
-    prod_activo = st.session_state.producto_resenas_abierto
-    resenas_prod = obtener_resenas_producto(prod_activo)
-    prom_act, cant_act = calcular_promedio_estrellas(prod_activo)
-    resena_propia = buscar_resena_usuario(prod_activo, usuario_actual_id)
-
-    st.divider()
-    with st.container(border=True):
-        col_r_head, col_r_close = st.columns([5, 1])
-        with col_r_head:
-            st.subheader(f"Reseñas y calificación — {prod_activo}")
-            if cant_act > 0:
-                st.caption(
-                    f"Promedio general: **{prom_act:.1f} / 5** basado en **{cant_act}** calificación{'es' if cant_act != 1 else ''}."
+            if esta_abierto:
+                render_panel_resenas_producto(
+                    prod["nombre"],
+                    usuario_actual_id,
+                    f"card_{idx}_{prod['nombre']}",
                 )
-            else:
-                st.caption("Aún no tiene reseñas. ¡Sé el primero en calificar este producto!")
-        with col_r_close:
-            if st.button("Cerrar", key="cerrar_panel_resenas", use_container_width=True):
-                st.session_state.producto_resenas_abierto = None
-                st.rerun()
-
-        if resena_propia:
-            st.info(
-                "Ya calificaste este producto. Solo se permite una reseña por usuario, pero aquí puedes editarla o borrarla."
-            )
-            with st.form(f"form_editar_resena_{prod_activo}_{resena_propia.get('id')}"):
-                st.markdown("**Editar tu reseña**")
-                rc1, rc2 = st.columns([1, 2])
-                with rc1:
-                    est_actual = int(resena_propia.get("estrellas", 5))
-                    estrellas_edit = st.selectbox(
-                        "Estrellas *",
-                        options=[5, 4, 3, 2, 1],
-                        index=[5, 4, 3, 2, 1].index(est_actual) if est_actual in [5, 4, 3, 2, 1] else 0,
-                        format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x} estrella{'s' if x != 1 else ''})",
-                    )
-                with rc2:
-                    autor_edit = st.text_input(
-                        "Tu nombre (opcional)",
-                        value=str(resena_propia.get("autor", "Cliente")),
-                    )
-                comentario_edit = st.text_area(
-                    f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
-                    value=str(resena_propia.get("comentario", "")),
-                    height=80,
-                )
-                st.caption(f"Palabras: {contar_palabras(comentario_edit)} / {MAX_PALABRAS_RESENA}")
-
-                b_guardar_ed, b_borrar_propia = st.columns([1, 1])
-                with b_guardar_ed:
-                    guardar_ed_res = st.form_submit_button("Guardar cambios en mi reseña")
-                with b_borrar_propia:
-                    borrar_ed_res = st.form_submit_button("Eliminar mi reseña")
-
-            if guardar_ed_res:
-                n_palabras = contar_palabras(comentario_edit)
-                if n_palabras > MAX_PALABRAS_RESENA:
-                    st.error(
-                        f"El comentario tiene {n_palabras} palabras. El máximo permitido es {MAX_PALABRAS_RESENA}."
-                    )
-                elif contiene_insultos(autor_edit, comentario_edit):
-                    st.error("No se permiten groserías ni lenguaje ofensivo en las reseñas.")
-                else:
-                    for r in st.session_state.resenas:
-                        if r.get("id") == resena_propia.get("id"):
-                            r["autor"] = autor_edit.strip() or "Cliente"
-                            r["estrellas"] = int(estrellas_edit)
-                            r["comentario"] = comentario_edit.strip()
-                            r["fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M") + " (editada)"
-                    persistir_resenas(
-                        st.session_state.resenas,
-                        f"Editar reseña en {prod_activo}",
-                    )
-                    st.success("Tu reseña fue actualizada.")
-                    st.rerun()
-
-            if borrar_ed_res:
-                eliminar_resena_por_id(resena_propia.get("id", ""))
-                st.success("Eliminaste tu reseña.")
-                st.rerun()
-        else:
-            with st.form(f"form_nueva_resena_{prod_activo}", clear_on_submit=True):
-                st.markdown("**Deja tu calificación (1 por producto por usuario)**")
-                rc1, rc2 = st.columns([1, 2])
-                with rc1:
-                    estrellas_sel = st.selectbox(
-                        "Estrellas *",
-                        options=[5, 4, 3, 2, 1],
-                        format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x} estrella{'s' if x != 1 else ''})",
-                    )
-                with rc2:
-                    autor_res = st.text_input(
-                        "Tu nombre (opcional)",
-                        placeholder="Ej. Andrés, Cliente verificado...",
-                    )
-                comentario_res = st.text_area(
-                    f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
-                    placeholder="¿Qué tal te pareció el producto? (Máximo 100 palabras)",
-                    height=80,
-                )
-                enviar_res = st.form_submit_button("Publicar reseña")
-
-            if enviar_res:
-                n_palabras = contar_palabras(comentario_res)
-                if n_palabras > MAX_PALABRAS_RESENA:
-                    st.error(
-                        f"Tu comentario tiene {n_palabras} palabras. Solo se permiten hasta {MAX_PALABRAS_RESENA} palabras."
-                    )
-                elif contiene_insultos(autor_res, comentario_res):
-                    st.error(
-                        "No se permiten groserías ni lenguaje ofensivo en las reseñas."
-                    )
-                else:
-                    nueva_res = {
-                        "id": f"res-{uuid.uuid4().hex[:6]}",
-                        "producto_nombre": prod_activo,
-                        "autor_id": usuario_actual_id,
-                        "autor": autor_res.strip() or "Cliente",
-                        "estrellas": int(estrellas_sel),
-                        "comentario": comentario_res.strip(),
-                        "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                    }
-                    st.session_state.resenas.append(nueva_res)
-                    persistir_resenas(
-                        st.session_state.resenas,
-                        f"Nueva reseña ({estrellas_sel}★) en {prod_activo}",
-                    )
-                    st.success("¡Reseña publicada! El promedio de estrellas ya se actualizó.")
-                    st.rerun()
-
-        st.markdown("**Opiniones registradas**")
-        if not resenas_prod:
-            st.info("Todavía no hay reseñas publicadas para este producto.")
-        else:
-            for r_item in reversed(resenas_prod):
-                est_num = int(r_item.get("estrellas", 5))
-                est_str = "★" * est_num + "☆" * (5 - est_num)
-                es_mia = r_item.get("autor_id") == usuario_actual_id
-                with st.container(border=True):
-                    c_txt, c_del = st.columns([6, 1] if st.session_state.es_admin else [1, 0.01])
-                    with c_txt:
-                        etiqueta_tu = " · *(Tu reseña)*" if es_mia else ""
-                        st.markdown(
-                            f"**{r_item.get('autor', 'Cliente')}** · {est_str} ({est_num}/5){etiqueta_tu}"
-                        )
-                        st.caption(r_item.get("fecha", ""))
-                        if r_item.get("comentario"):
-                            st.write(r_item.get("comentario", ""))
-                    if st.session_state.es_admin:
-                        with c_del:
-                            if st.button(
-                                "Borrar",
-                                key=f"del_res_{r_item.get('id')}",
-                                use_container_width=True,
-                            ):
-                                eliminar_resena_por_id(r_item.get("id", ""))
-                                st.rerun()
 
 # Panel privado solo visible para el dueño autenticado
 if st.session_state.es_admin:
@@ -865,7 +854,7 @@ if st.session_state.es_admin:
 
     if not (GITHUB_TOKEN and GITHUB_REPO):
         st.info(
-            "Para guardar cambios permanentes en GitHub, configura GITHUB_TOKEN y GITHUB_REPO en Streamlit Secrets."
+            "Para guardar cambios permanentes en productos.json dentro de GitHub, configura GITHUB_TOKEN y GITHUB_REPO en Streamlit Secrets."
         )
     elif st.session_state.sync_aviso:
         st.info(st.session_state.sync_aviso)
