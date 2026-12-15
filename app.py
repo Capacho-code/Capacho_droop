@@ -767,15 +767,32 @@ if cat_activa != "Todas":
 else:
     productos_base_cat = productos
 
+# Sugerencias de búsqueda al escribir (nunca si coincide con la clave de admin)
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
-    productos_filtrados = [
+    sugerencias_busqueda = [
         p
         for p in productos_base_cat
         if q in str(p.get("nombre", "")).lower()
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
+    if sugerencias_busqueda:
+        with st.container(border=True):
+            st.caption("Sugerencias de búsqueda:")
+            for s_idx, s_prod in enumerate(sugerencias_busqueda[:5]):
+                sc1, sc2 = st.columns([4, 1])
+                with sc1:
+                    if st.button(
+                        f"🔎 {s_prod['nombre']} · {s_prod['categoria']}",
+                        key=f"sug_busq_{s_idx}_{s_prod['nombre']}",
+                        use_container_width=True,
+                    ):
+                        st.session_state.busqueda_texto = s_prod["nombre"]
+                        st.rerun()
+                with sc2:
+                    st.caption(f"${int(s_prod['precio_venta']):,.0f} COP")
+    productos_filtrados = sugerencias_busqueda
 else:
     productos_filtrados = productos_base_cat
 
