@@ -5,7 +5,6 @@ import urllib.parse
 
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Capacho droop",
@@ -84,7 +83,7 @@ GITHUB_TOKEN = get_secret("GITHUB_TOKEN", "")
 GITHUB_REPO = get_secret("GITHUB_REPO", "")
 GITHUB_FILE = get_secret("GITHUB_FILE", "productos.json")
 GITHUB_BRANCH = get_secret("GITHUB_BRANCH", "main")
-CLAVE_ADMIN = get_secret("CLAVE_ADMIN", "capacho2026")
+CLAVE_ADMIN = get_secret("CLAVE_ADMIN", "eltemach12")
 
 
 def normalizar_lista(data) -> list[dict]:
@@ -238,199 +237,53 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
         )
 
 
-def buscador_en_vivo(productos: list[dict], valor_inicial: str, clave_admin: str) -> None:
-    items_json = json.dumps(
-        [
-            {
-                "nombre": str(p.get("nombre", "")),
-                "categoria": str(p.get("categoria", "")),
-                "precio": f"${int(p.get('precio_venta', 0)):,.0f} COP",
-            }
-            for p in productos
-        ],
-        ensure_ascii=False,
-    )
-    inicial_json = json.dumps(valor_inicial, ensure_ascii=False)
-    clave_json = json.dumps(clave_admin, ensure_ascii=False)
-
-    html = f"""
-    <div style="font-family: sans-serif; position: relative;">
-        <div style="display: flex; gap: 8px; align-items: center;">
-            <input
-                id="live-search-input"
-                type="text"
-                value={inicial_json}
-                placeholder="Buscar producto..."
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="off"
-                spellcheck="false"
-                style="
-                    flex: 1;
-                    padding: 10px 14px;
-                    font-size: 15px;
-                    border-radius: 8px;
-                    border: 1px solid #4b5563;
-                    background: #1f2937;
-                    color: #f9fafb;
-                    outline: none;
-                "
-            />
-            <button
-                id="live-clear-btn"
-                type="button"
-                style="
-                    padding: 10px 14px;
-                    font-size: 14px;
-                    border-radius: 8px;
-                    border: 1px solid #4b5563;
-                    background: #374151;
-                    color: #f9fafb;
-                    cursor: pointer;
-                "
-            >Limpiar</button>
-        </div>
-        <div
-            id="live-suggestions"
-            style="
-                margin-top: 6px;
-                border-radius: 8px;
-                border: 1px solid #374151;
-                background: #111827;
-                color: #f9fafb;
-                display: none;
-                overflow: hidden;
-            "
-        ></div>
-    </div>
-
-    <script>
-        const productos = {items_json};
-        const claveAdmin = ({clave_json} || "").trim().toLowerCase();
-        const input = document.getElementById("live-search-input");
-        const clearBtn = document.getElementById("live-clear-btn");
-        const box = document.getElementById("live-suggestions");
-
-        function esClaveSecreta(texto) {{
-            const raw = (texto || "").trim().toLowerCase();
-            if (!claveAdmin || !raw) return false;
-            return raw === claveAdmin;
-        }}
-
-        function aplicarFiltro(valor) {{
-            const url = new URL(window.parent.location.href);
-            const limpio = (valor || "").trim();
-            if (limpio) {{
-                url.searchParams.set("q", limpio);
-            }} else {{
-                url.searchParams.delete("q");
-            }}
-            window.parent.location.assign(url.toString());
-        }}
-
-        function renderSugerencias() {{
-            const raw = input.value;
-            const q = raw.trim().toLowerCase();
-
-            // Si coincide exactamente con la clave de admin, no mostrar sugerencias ni coincidencia
-            if (!q || esClaveSecreta(raw)) {{
-                box.style.display = "none";
-                box.innerHTML = "";
-                return;
-            }}
-
-            const matches = productos.filter(p =>
-                p.nombre.toLowerCase().includes(q) ||
-                p.categoria.toLowerCase().includes(q)
-            ).slice(0, 5);
-
-            if (matches.length === 0) {{
-                box.style.display = "none";
-                box.innerHTML = "";
-                return;
-            }}
-
-            box.style.display = "block";
-            box.innerHTML = matches.map(m => `
-                <div
-                    class="sug-item"
-                    data-val="${{m.nombre.replace(/"/g, "&quot;")}}"
-                    style="
-                        padding: 10px 14px;
-                        display: flex;
-                        justify-content: space-between;
-                        align-items: center;
-                        cursor: pointer;
-                        border-bottom: 1px solid #1f2937;
-                        font-size: 14px;
-                    "
-                    onmouseover="this.style.background='#1f2937'"
-                    onmouseout="this.style.background='transparent'"
-                >
-                    <span>🔎 <strong>${{m.nombre}}</strong> <small style="color:#9ca3af;">(${{m.categoria}})</small></span>
-                    <span style="color:#60a5fa; font-weight:600;">${{m.precio}}</span>
-                </div>
-            `).join("");
-
-            document.querySelectorAll(".sug-item").forEach(el => {{
-                el.addEventListener("click", () => {{
-                    const chosen = el.getAttribute("data-val");
-                    input.value = chosen;
-                    aplicarFiltro(chosen);
-                }});
-            }});
-        }}
-
-        input.addEventListener("input", renderSugerencias);
-        input.addEventListener("keydown", (e) => {{
-            if (e.key === "Enter") {{
-                e.preventDefault();
-                aplicarFiltro(input.value);
-            }}
-        }});
-        clearBtn.addEventListener("click", () => {{
-            input.value = "";
-            renderSugerencias();
-            aplicarFiltro("");
-        }});
-
-        if (input.value.trim()) {{
-            renderSugerencias();
-        }}
-    </script>
-    """
-    components.html(html, height=235)
-
-
 if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
 if "sync_aviso" not in st.session_state:
     st.session_state.sync_aviso = ""
-
-query_q = st.query_params.get("q", "")
-if isinstance(query_q, list):
-    query_q = query_q[0] if query_q else ""
-
-# Validar si el usuario escribió la clave de administrador en el buscador
-if CLAVE_ADMIN and query_q.strip() == CLAVE_ADMIN:
-    st.session_state.es_admin = True
-    st.query_params.clear()
-    st.rerun()
+if "busqueda_texto" not in st.session_state:
+    st.session_state.busqueda_texto = ""
 
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
 
+
+def procesar_busqueda() -> None:
+    texto = st.session_state.get("input_buscador", "").strip()
+    if CLAVE_ADMIN and texto == CLAVE_ADMIN:
+        st.session_state.es_admin = True
+        st.session_state.busqueda_texto = ""
+        st.session_state.input_buscador = ""
+    else:
+        st.session_state.busqueda_texto = texto
+
+
 st.title(nombre_tienda)
 st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 
-st.markdown("**Buscar producto**")
-productos = st.session_state.productos
-buscador_en_vivo(productos, "", CLAVE_ADMIN)
+col_busq, col_limp = st.columns([5, 1])
+with col_busq:
+    st.text_input(
+        "Buscar producto",
+        key="input_buscador",
+        placeholder="Buscar por nombre, categoría o descripción...",
+        label_visibility="collapsed",
+        on_change=procesar_busqueda,
+    )
+with col_limp:
+    if st.button("Limpiar", use_container_width=True):
+        st.session_state.busqueda_texto = ""
+        st.session_state.input_buscador = ""
+        st.rerun()
 
-if query_q.strip() and query_q.strip() != CLAVE_ADMIN:
-    q = query_q.strip().lower()
+productos = st.session_state.productos
+termino_activo = st.session_state.busqueda_texto.strip()
+
+# Nunca mostrar sugerencias si el término coincide con la clave secreta
+if termino_activo and termino_activo != CLAVE_ADMIN:
+    q = termino_activo.lower()
     productos_filtrados = [
         p
         for p in productos
@@ -438,6 +291,11 @@ if query_q.strip() and query_q.strip() != CLAVE_ADMIN:
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
+    if productos_filtrados:
+        sugerencias_txt = " · ".join(
+            [f"{p['nombre']} (${int(p['precio_venta']):,.0f})" for p in productos_filtrados[:4]]
+        )
+        st.caption(f"Coincidencias: {sugerencias_txt}")
 else:
     productos_filtrados = productos
 
