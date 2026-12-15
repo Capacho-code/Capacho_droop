@@ -33,7 +33,7 @@ st.markdown(
         }
         .card-img-box {
             width: 100%;
-            height: 220px;
+            height: 240px;
             border-radius: 10px;
             overflow: hidden;
             background: rgba(128, 128, 128, 0.08);
@@ -43,11 +43,10 @@ st.markdown(
             margin-bottom: 8px;
         }
         .card-img-box img {
-            max-width: 100%;
-            max-height: 100%;
-            width: auto;
-            height: auto;
-            object-fit: contain;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
         }
     </style>
     """,
