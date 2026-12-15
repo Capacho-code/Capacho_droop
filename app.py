@@ -655,6 +655,8 @@ if "sync_aviso" not in st.session_state:
     st.session_state.sync_aviso = ""
 if "busqueda_texto" not in st.session_state:
     st.session_state.busqueda_texto = ""
+if "buzon_abierto" not in st.session_state:
+    st.session_state.buzon_abierto = False
 if "categoria_seleccionada" not in st.session_state:
     st.session_state.categoria_seleccionada = "Todas"
 if "producto_resenas_abierto" not in st.session_state:
@@ -675,14 +677,21 @@ def procesar_busqueda() -> None:
         st.session_state.busqueda_texto = texto
 
 
-# Encabezado con buzón compacto arriba a la derecha
+# Encabezado con botón compacto de buzón arriba a la derecha
 col_header, col_btn_buzon = st.columns([5, 1])
 with col_header:
     st.title(nombre_tienda)
     st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 with col_btn_buzon:
     st.write("")
-    with st.popover("💡 Sugerir", use_container_width=True):
+    etq_buzon = "✖ Cerrar" if st.session_state.buzon_abierto else "💡 Sugerir"
+    if st.button(etq_buzon, use_container_width=True):
+        st.session_state.buzon_abierto = not st.session_state.buzon_abierto
+        st.rerun()
+
+# Buzón compacto de sugerencias cuando se abre
+if st.session_state.buzon_abierto:
+    with st.container(border=True):
         st.markdown("**Sugerir un producto**")
         with st.form("form_buzon_sugerencias", clear_on_submit=True):
             sug_producto = st.text_input("Producto *", placeholder="Ej. Creatina, magnesio...")
@@ -722,7 +731,7 @@ with col_busq:
     st.text_input(
         "Buscar producto",
         key="input_buscador",
-        placeholder="Buscar producto...",
+        placeholder="Buscar y presiona Enter para ver sugerencias...",
         label_visibility="collapsed",
         on_change=procesar_busqueda,
     )
@@ -767,7 +776,7 @@ if cat_activa != "Todas":
 else:
     productos_base_cat = productos
 
-# Sugerencias de búsqueda al escribir (nunca si coincide con la clave de admin)
+# Sugerencias al buscar (nunca si coincide con la clave de admin)
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
     sugerencias_busqueda = [
@@ -779,7 +788,7 @@ if termino_activo and termino_activo != CLAVE_ADMIN:
     ]
     if sugerencias_busqueda:
         with st.container(border=True):
-            st.caption("Sugerencias de búsqueda:")
+            st.caption("Sugerencias — toca una para filtrar:")
             for s_idx, s_prod in enumerate(sugerencias_busqueda[:5]):
                 sc1, sc2 = st.columns([4, 1])
                 with sc1:
