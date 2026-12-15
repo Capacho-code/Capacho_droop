@@ -1,7 +1,11 @@
 import base64
+from datetime import datetime
 import json
 from pathlib import Path
+import re
+import unicodedata
 import urllib.parse
+import uuid
 
 import requests
 import streamlit as st
@@ -48,6 +52,7 @@ st.markdown(
 )
 
 CATALOGO_PATH = Path("productos.json")
+SUGERENCIAS_PATH = Path("sugerencias.json")
 
 PRODUCTOS_BASE = [
     {
@@ -70,6 +75,83 @@ PRODUCTOS_BASE = [
     },
 ]
 
+PALABRAS_PROHIBIDAS = {
+    "puta",
+    "puto",
+    "putas",
+    "putos",
+    "gonorrea",
+    "gonorreas",
+    "hdp",
+    "hijueputa",
+    "hijueputas",
+    "hp",
+    "malparido",
+    "malparida",
+    "malparidos",
+    "malparidas",
+    "pirobo",
+    "piroba",
+    "pirobos",
+    "carechimba",
+    "chimba",
+    "verga",
+    "vergas",
+    "pendejo",
+    "pendeja",
+    "pendejos",
+    "cabron",
+    "cabrona",
+    "cabrones",
+    "chinga",
+    "chingar",
+    "chingada",
+    "culero",
+    "culera",
+    "marica",
+    "maricon",
+    "maricones",
+    "zorra",
+    "zorras",
+    "perra",
+    "perras",
+    "mierda",
+    "mierdas",
+    "imbecil",
+    "idiota",
+    "estupido",
+    "estupida",
+    "bastardo",
+    "bastarda",
+    "mamon",
+    "mamona",
+    "jodete",
+    "follarte",
+    "follar",
+}
+
+
+def limpiar_texto_filtro(texto: str) -> str:
+    sin_tildes = "".join(
+        c
+        for c in unicodedata.normalize("NFD", texto.lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    return re.sub(r"[^a-z0-9\s]", " ", sin_tildes)
+
+
+def contiene_insultos(*textos: str) -> bool:
+    combinado = " ".join(t for t in textos if t)
+    limpio = limpiar_texto_filtro(combinado)
+    tokens = set(limpio.split())
+    if tokens & PALABRAS_PROHIBIDAS:
+        return True
+    # Detectar si pegaron insultos largos dentro de una sola palabra
+    for palabra in PALABRAS_PROHIBIDAS:
+        if len(palabra) >= 5 and palabra in limpio.replace(" ", ""):
+            return True
+    return False
+
 
 def get_secret(key: str, default: str = "") -> str:
     try:
@@ -82,6 +164,7 @@ def get_secret(key: str, default: str = "") -> str:
 GITHUB_TOKEN = get_secret("GITHUB_TOKEN", "")
 GITHUB_REPO = get_secret("GITHUB_REPO", "")
 GITHUB_FILE = get_secret("GITHUB_FILE", "productos.json")
+GITHUB_SUGERENCIAS_FILE = get_secret("GITHUB_SUGERENCIAS_FILE", "sugerencias.json")
 GITHUB_BRANCH = get_secret("GITHUB_BRANCH", "main")
 CLAVE_ADMIN = get_secret("CLAVE_ADMIN", "eltemach12")
 
@@ -104,6 +187,23 @@ def normalizar_lista(data) -> list[dict]:
     return limpia
 
 
+def normalizar_sugerencias(data) -> list[dict]:
+    if not isinstance(data, list):
+        return []
+    limpia = []
+    for item in data:
+        if isinstance(item, dict):
+            fila = dict(item)
+            fila.setdefault("id", str(uuid.uuid4())[:8])
+            fila.setdefault("producto", "Producto sugerido")
+            fila.setdefault("categoria", "General")
+            fila.setdefault("detalle", "")
+            fila.setdefault("contacto", "Anónimo")
+            fila.setdefault("fecha", "")
+            limpia.append(fila)
+    return limpia
+
+
 def github_headers() -> dict:
     return {
         "Authorization": f"Bearer {GITHUB_TOKEN}",
@@ -112,10 +212,10 @@ def github_headers() -> dict:
     }
 
 
-def cargar_desde_github() -> tuple[list[dict] | None, str | None]:
+def cargar_json_github(ruta_archivo: str) -> tuple[list | None, str | None]:
     if not (GITHUB_TOKEN and GITHUB_REPO):
         return None, None
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE}"
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{ruta_archivo}"
     params = {"ref": GITHUB_BRANCH}
     resp = requests.get(url, headers=github_headers(), params=params, timeout=15)
     if resp.status_code == 200:
@@ -123,18 +223,19 @@ def cargar_desde_github() -> tuple[list[dict] | None, str | None]:
         sha = payload.get("sha")
         contenido_b64 = payload.get("content", "")
         texto = base64.b64decode(contenido_b64).decode("utf-8")
-        data = normalizar_lista(json.loads(texto))
-        return data, sha
+        return json.loads(texto), sha
     if resp.status_code == 404:
         return [], None
-    raise RuntimeError(f"Error leyendo GitHub ({resp.status_code}): {resp.text}")
+    raise RuntimeError(f"Error leyendo {ruta_archivo} en GitHub ({resp.status_code}): {resp.text}")
 
 
-def guardar_en_github(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
+def guardar_json_github(
+    ruta_archivo: str, lista: list[dict], mensaje_commit: str
+) -> tuple[bool, str]:
     if not (GITHUB_TOKEN and GITHUB_REPO):
         return False, "Falta configurar GITHUB_TOKEN o GITHUB_REPO en Streamlit Secrets."
 
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE}"
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{ruta_archivo}"
     params = {"ref": GITHUB_BRANCH}
     sha_actual = None
 
@@ -142,7 +243,7 @@ def guardar_en_github(lista: list[dict], mensaje_commit: str) -> tuple[bool, str
     if get_resp.status_code == 200:
         sha_actual = get_resp.json().get("sha")
     elif get_resp.status_code not in (200, 404):
-        return False, f"No se pudo consultar el archivo en GitHub ({get_resp.status_code})."
+        return False, f"No se pudo consultar {ruta_archivo} en GitHub ({get_resp.status_code})."
 
     contenido_texto = json.dumps(lista, ensure_ascii=False, indent=2) + "\n"
     contenido_b64 = base64.b64encode(contenido_texto.encode("utf-8")).decode("utf-8")
@@ -157,17 +258,15 @@ def guardar_en_github(lista: list[dict], mensaje_commit: str) -> tuple[bool, str
 
     put_resp = requests.put(url, headers=github_headers(), json=body, timeout=15)
     if put_resp.status_code in (200, 201):
-        nuevo_sha = put_resp.json().get("content", {}).get("sha")
-        if nuevo_sha:
-            st.session_state.github_sha = nuevo_sha
         return True, "Guardado permanente en GitHub."
-    return False, f"Error al escribir en GitHub ({put_resp.status_code}): {put_resp.text}"
+    return False, f"Error al escribir {ruta_archivo} en GitHub ({put_resp.status_code}): {put_resp.text}"
 
 
 def cargar_productos() -> list[dict]:
     try:
-        data_gh, sha_gh = cargar_desde_github()
-        if data_gh is not None:
+        raw_gh, sha_gh = cargar_json_github(GITHUB_FILE)
+        if raw_gh is not None:
+            data_gh = normalizar_lista(raw_gh)
             st.session_state.github_sha = sha_gh
             CATALOGO_PATH.write_text(
                 json.dumps(data_gh, ensure_ascii=False, indent=2),
@@ -192,13 +291,45 @@ def cargar_productos() -> list[dict]:
     return [dict(p) for p in PRODUCTOS_BASE]
 
 
+def cargar_sugerencias() -> list[dict]:
+    try:
+        raw_gh, _ = cargar_json_github(GITHUB_SUGERENCIAS_FILE)
+        if raw_gh is not None:
+            data_gh = normalizar_sugerencias(raw_gh)
+            SUGERENCIAS_PATH.write_text(
+                json.dumps(data_gh, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            return data_gh
+    except Exception:
+        pass
+
+    if SUGERENCIAS_PATH.exists():
+        try:
+            return normalizar_sugerencias(
+                json.loads(SUGERENCIAS_PATH.read_text(encoding="utf-8"))
+            )
+        except Exception:
+            pass
+
+    SUGERENCIAS_PATH.write_text("[]\n", encoding="utf-8")
+    return []
+
+
 def persistir_catalogo(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
     CATALOGO_PATH.write_text(
         json.dumps(lista, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    ok, msg = guardar_en_github(lista, mensaje_commit)
-    return ok, msg
+    return guardar_json_github(GITHUB_FILE, lista, mensaje_commit)
+
+
+def persistir_sugerencias(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
+    SUGERENCIAS_PATH.write_text(
+        json.dumps(lista, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return guardar_json_github(GITHUB_SUGERENCIAS_FILE, lista, mensaje_commit)
 
 
 def editar_producto(indice: int, datos_actualizados: dict) -> tuple[bool, str]:
@@ -223,6 +354,17 @@ def eliminar_producto(indice: int) -> tuple[bool, str]:
     return False, "Índice inválido."
 
 
+def eliminar_sugerencia(indice: int) -> tuple[bool, str]:
+    if 0 <= indice < len(st.session_state.sugerencias):
+        eliminada = st.session_state.sugerencias.pop(indice)
+        nombre_sug = eliminada.get("producto", "sugerencia")
+        return persistir_sugerencias(
+            st.session_state.sugerencias,
+            f"Eliminar sugerencia: {nombre_sug}",
+        )
+    return False, "Índice inválido."
+
+
 def render_imagen_producto(imagen: str, nombre: str) -> None:
     src = (imagen or "").strip()
     if src:
@@ -239,12 +381,16 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
 
 if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
+if "sugerencias" not in st.session_state:
+    st.session_state.sugerencias = cargar_sugerencias()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
 if "sync_aviso" not in st.session_state:
     st.session_state.sync_aviso = ""
 if "busqueda_texto" not in st.session_state:
     st.session_state.busqueda_texto = ""
+if "mostrar_buzon" not in st.session_state:
+    st.session_state.mostrar_buzon = False
 
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
@@ -260,9 +406,72 @@ def procesar_busqueda() -> None:
         st.session_state.busqueda_texto = texto
 
 
-st.title(nombre_tienda)
-st.caption("Catálogo disponible con pedido directo por WhatsApp.")
+# Encabezado con botón de buzón en la esquina superior derecha
+col_header, col_btn_buzon = st.columns([4, 1])
+with col_header:
+    st.title(nombre_tienda)
+    st.caption("Catálogo disponible con pedido directo por WhatsApp.")
+with col_btn_buzon:
+    st.write("")
+    etiqueta_buzon = (
+        "✖ Cerrar buzón" if st.session_state.mostrar_buzon else "💡 Sugerir producto"
+    )
+    if st.button(etiqueta_buzon, use_container_width=True):
+        st.session_state.mostrar_buzon = not st.session_state.mostrar_buzon
+        st.rerun()
 
+# Desplegable del buzón de sugerencias cuando el usuario toca el botón superior derecho
+if st.session_state.mostrar_buzon:
+    with st.container(border=True):
+        st.subheader("Buzón de sugerencias")
+        st.caption("¿Buscas algún producto que aún no tenemos? Déjalo aquí y lo revisamos.")
+        with st.form("form_buzon_sugerencias", clear_on_submit=True):
+            sug_producto = st.text_input(
+                "Producto que te gustaría ver en la tienda *",
+                placeholder="Ej. Creatina sin sabor 500g, magnesio, pre-entreno...",
+            )
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                sug_categoria = st.text_input(
+                    "Categoría (opcional)",
+                    placeholder="Ej. Suplementos / Fitness",
+                )
+            with sc2:
+                sug_contacto = st.text_input(
+                    "Tu nombre o WhatsApp (opcional)",
+                    placeholder="Para avisarte si lo traemos",
+                )
+            sug_detalle = st.text_area(
+                "Detalles o marca preferida (opcional)",
+                placeholder="Presentación, sabor, presupuesto estimado...",
+                height=80,
+            )
+            enviar_sug = st.form_submit_button("Enviar sugerencia")
+
+        if enviar_sug:
+            if not sug_producto.strip():
+                st.info("Escribe al menos el nombre del producto que quieres sugerir.")
+            elif contiene_insultos(sug_producto, sug_categoria, sug_contacto, sug_detalle):
+                st.error(
+                    "No se permiten groserías ni lenguaje ofensivo en el buzón. Por favor escribe tu sugerencia con respeto."
+                )
+            else:
+                nueva_sug = {
+                    "id": f"sug-{uuid.uuid4().hex[:6]}",
+                    "producto": sug_producto.strip(),
+                    "categoria": sug_categoria.strip() or "General",
+                    "detalle": sug_detalle.strip(),
+                    "contacto": sug_contacto.strip() or "Anónimo",
+                    "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+                st.session_state.sugerencias.append(nueva_sug)
+                persistir_sugerencias(
+                    st.session_state.sugerencias,
+                    f"Nueva sugerencia: {nueva_sug['producto']}",
+                )
+                st.success("¡Gracias! Tu sugerencia quedó enviada al administrador.")
+
+# Buscador principal
 col_busq, col_limp = st.columns([5, 1])
 with col_busq:
     st.text_input(
@@ -281,7 +490,7 @@ with col_limp:
 productos = st.session_state.productos
 termino_activo = st.session_state.busqueda_texto.strip()
 
-# Nunca mostrar sugerencias si el término coincide con la clave secreta
+# Nunca mostrar sugerencias de búsqueda si el texto coincide con la clave secreta
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
     productos_filtrados = [
@@ -334,16 +543,18 @@ if st.session_state.es_admin:
 
     if not (GITHUB_TOKEN and GITHUB_REPO):
         st.info(
-            "Para guardar cambios permanentes en productos.json dentro de GitHub, configura GITHUB_TOKEN y GITHUB_REPO en Streamlit Secrets."
+            "Para guardar cambios permanentes en GitHub, configura GITHUB_TOKEN y GITHUB_REPO en Streamlit Secrets."
         )
     elif st.session_state.sync_aviso:
         st.info(st.session_state.sync_aviso)
 
-    admin_tab1, admin_tab2, admin_tab3, admin_tab4 = st.tabs(
+    total_sug = len(st.session_state.sugerencias)
+    admin_tab1, admin_tab2, admin_tab3, admin_tab4, admin_tab5 = st.tabs(
         [
             "➕ Agregar Producto",
             "✏️ Editar Producto",
             "🧮 Calculadora de Margen",
+            f"💡 Sugerencias ({total_sug})",
             "🗑️ Eliminar Producto",
         ]
     )
@@ -541,6 +752,36 @@ if st.session_state.es_admin:
         st.write(f"**Ganancia estimada para {int(calc_unidades)} unidad(es):** ${ganancia_total:,.0f} COP")
 
     with admin_tab4:
+        st.subheader("Sugerencias recibidas de clientes")
+        if not st.session_state.sugerencias:
+            st.info("Aún no hay sugerencias en el buzón.")
+        else:
+            for i_sug, sug in enumerate(st.session_state.sugerencias):
+                with st.container(border=True):
+                    scol_info, scol_del = st.columns([5, 1])
+                    with scol_info:
+                        st.markdown(f"**{i_sug + 1}. {sug.get('producto', 'Producto')}**")
+                        st.caption(
+                            f"Categoría: {sug.get('categoria', 'General')} · "
+                            f"Contacto: {sug.get('contacto', 'Anónimo')} · "
+                            f"Fecha: {sug.get('fecha', '')}"
+                        )
+                        if sug.get("detalle"):
+                            st.write(sug["detalle"])
+                    with scol_del:
+                        if st.button(
+                            "Eliminar",
+                            key=f"del_sug_{sug.get('id', i_sug)}_{i_sug}",
+                            use_container_width=True,
+                        ):
+                            ok, msg = eliminar_sugerencia(i_sug)
+                            if ok:
+                                st.success("Sugerencia eliminada.")
+                            else:
+                                st.info(f"Eliminada en sesión. Detalle GitHub: {msg}")
+                            st.rerun()
+
+    with admin_tab5:
         st.subheader("Eliminar producto del catálogo")
         if not st.session_state.productos:
             st.info("No hay productos para eliminar.")
