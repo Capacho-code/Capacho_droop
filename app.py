@@ -654,8 +654,8 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
     json_clave = json.dumps(clave_admin or "", ensure_ascii=False)
 
     html_code = f"""
-    <div id="sug-live-wrap" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-      <div id="sug-live-box" style="display:none; border:1px solid rgba(148,163,184,0.35); border-radius:10px; padding:6px 8px; background:rgba(15,23,42,0.03);"></div>
+    <div style="width:100%; box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; margin:0; padding:0;">
+      <div id="sug-live-box" style="display:none; width:100%; box-sizing:border-box; border:1px solid rgba(148,163,184,0.28); border-radius:10px; padding:6px; background:#111827; color:#f3f4f6; overflow:hidden;"></div>
     </div>
     <script>
       (function() {{
@@ -703,15 +703,16 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
           box.innerHTML = "";
           matches.forEach(item => {{
             const row = document.createElement("div");
-            row.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:7px; cursor:pointer; font-size:13px;";
-            row.onmouseenter = () => row.style.background = "rgba(37,99,235,0.10)";
+            row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 10px; border-radius:8px; cursor:pointer; font-size:13px; color:#f3f4f6; box-sizing:border-box; width:100%;";
+            row.onmouseenter = () => row.style.background = "rgba(37,99,235,0.22)";
             row.onmouseleave = () => row.style.background = "transparent";
 
-            const left = document.createElement("span");
-            left.innerHTML = "🔎 <strong>" + item.nombre + "</strong> <span style='opacity:0.7;'>· " + item.categoria + "</span>";
+            const left = document.createElement("div");
+            left.style.cssText = "min-width:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+            left.innerHTML = "<span style='margin-right:6px;'>🔎</span><strong style='color:#f9fafb;'>" + item.nombre + "</strong> <span style='color:#9ca3af; font-size:12px;'>· " + item.categoria + "</span>";
 
             const right = document.createElement("span");
-            right.style.cssText = "font-size:12px; opacity:0.8; margin-left:10px; white-space:nowrap;";
+            right.style.cssText = "font-size:12px; font-weight:600; color:#60a5fa; white-space:nowrap; flex-shrink:0;";
             right.textContent = item.precio;
 
             row.appendChild(left);
@@ -732,11 +733,11 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
         }}
 
         attach();
-        setInterval(attach, 400);
+        setInterval(attach, 350);
       }})();
     </script>
     """
-    components.html(html_code, height=185, scrolling=False)
+    components.html(html_code, height=195, scrolling=False)
 
 
 if "usuario_id" not in st.session_state:
