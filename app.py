@@ -40,7 +40,7 @@ st.markdown(
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }
         .card-img-box img {
             width: 100%;
@@ -65,7 +65,7 @@ PRODUCTOS_BASE = [
         "costo_proveedor": 52000,
         "flete": 14000,
         "descripcion": "Presentación de 300g para rutinas de fuerza y rendimiento.",
-        "imagen": "",
+        "imagenes": [],
     },
     {
         "nombre": "Proteína Whey 2 lb",
@@ -74,7 +74,7 @@ PRODUCTOS_BASE = [
         "costo_proveedor": 105000,
         "flete": 16000,
         "descripcion": "Suplemento proteico en polvo para apoyo post-entrenamiento.",
-        "imagen": "",
+        "imagenes": [],
     },
 ]
 
@@ -185,6 +185,29 @@ def obtener_categorias(productos: list[dict]) -> list[str]:
     return ordenadas
 
 
+def parsear_urls_imagenes(texto_o_lista) -> list[str]:
+    urls: list[str] = []
+    if isinstance(texto_o_lista, list):
+        for item in texto_o_lista:
+            u = str(item or "").strip()
+            if u and u not in urls:
+                urls.append(u)
+    elif isinstance(texto_o_lista, str):
+        for linea in re.split(r"[\r\n,]+", texto_o_lista):
+            u = linea.strip()
+            if u and u not in urls:
+                urls.append(u)
+    return urls
+
+
+def obtener_imagenes_producto(prod: dict) -> list[str]:
+    lista = parsear_urls_imagenes(prod.get("imagenes"))
+    if lista:
+        return lista
+    img_unica = str(prod.get("imagen", "") or "").strip()
+    return [img_unica] if img_unica else []
+
+
 def get_secret(key: str, default: str = "") -> str:
     try:
         val = st.secrets.get(key, default)
@@ -210,7 +233,9 @@ def normalizar_lista(data) -> list[dict]:
         if isinstance(item, dict):
             fila = dict(item)
             fila.setdefault("nombre", "Producto")
-            fila.setdefault("imagen", "")
+            imgs = obtener_imagenes_producto(fila)
+            fila["imagenes"] = imgs
+            fila["imagen"] = imgs[0] if imgs else ""
             fila.setdefault("categoria", "General")
             fila.setdefault("descripcion", "Producto disponible bajo pedido.")
             fila.setdefault("precio_venta", 0)
@@ -511,18 +536,47 @@ def eliminar_resena_por_id(resena_id: str) -> tuple[bool, str]:
     return False, "Reseña no encontrada."
 
 
-def render_imagen_producto(imagen: str, nombre: str) -> None:
-    src = (imagen or "").strip()
-    if src:
-        st.markdown(
-            f'<div class="card-img-box"><img src="{src}" alt="{nombre}"/></div>',
-            unsafe_allow_html=True,
-        )
-    else:
+def render_galeria_producto(prod: dict, clave_base: str) -> None:
+    imgs = obtener_imagenes_producto(prod)
+    nombre = str(prod.get("nombre", "Producto"))
+
+    if not imgs:
         st.markdown(
             '<div class="card-img-box"><span>Sin foto</span></div>',
             unsafe_allow_html=True,
         )
+        return
+
+    if len(imgs) == 1:
+        st.markdown(
+            f'<div class="card-img-box"><img src="{imgs[0]}" alt="{nombre}"/></div>',
+            unsafe_allow_html=True,
+        )
+        return
+
+    idx_key = f"img_idx_{clave_base}"
+    idx_actual = st.session_state.get(idx_key, 0) % len(imgs)
+    st.session_state[idx_key] = idx_actual
+
+    st.markdown(
+        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>',
+        unsafe_allow_html=True,
+    )
+
+    c_prev, c_info, c_next = st.columns([1, 2, 1])
+    with c_prev:
+        if st.button("◀", key=f"prev_{clave_base}", use_container_width=True):
+            st.session_state[idx_key] = (idx_actual - 1) % len(imgs)
+            st.rerun()
+    with c_info:
+        st.markdown(
+            f"<div style='text-align:center; font-size:12px; opacity:0.8; padding-top:6px;'>{idx_actual + 1} / {len(imgs)}</div>",
+            unsafe_allow_html=True,
+        )
+    with c_next:
+        if st.button("▶", key=f"next_{clave_base}", use_container_width=True):
+            st.session_state[idx_key] = (idx_actual + 1) % len(imgs)
+            st.rerun()
 
 
 def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clave_suffix: str) -> None:
@@ -919,7 +973,7 @@ else:
                 promedio if total_calif > 0 else 0, tamano_px=17
             )
 
-            render_imagen_producto(prod.get("imagen", ""), prod["nombre"])
+            render_galeria_producto(prod, f"{idx}_{prod['nombre']}")
             st.markdown(f"### {prod['nombre']}")
             if total_calif > 0:
                 st.markdown(
@@ -1016,14 +1070,19 @@ if st.session_state.es_admin:
             with c3:
                 flete_prod = st.number_input("Flete estimado (COP)", min_value=0, value=14000, step=1000)
 
-            url_img = st.text_input("URL de la imagen", placeholder="https://...")
-            desc_prod = st.text_area("Descripción", placeholder="Detalles o presentación...")
+            urls_imgs = st.text_area(
+                "URLs de imágenes (una por línea)",
+                placeholder="https://...\nhttps://...",
+                height=85,
+            )
+            desc_prod = st.text_area("Descripción", placeholder="Detalles, talla, color o presentación...")
             guardar_btn = st.form_submit_button("Guardar producto")
 
         if guardar_btn:
             if not nombre_prod.strip():
                 st.info("Ponle un nombre al producto.")
             else:
+                lista_imgs = parsear_urls_imagenes(urls_imgs)
                 nuevo_prod = {
                     "nombre": nombre_prod.strip(),
                     "categoria": categoria_prod.strip() or "General",
@@ -1031,7 +1090,8 @@ if st.session_state.es_admin:
                     "costo_proveedor": int(costo_prod),
                     "flete": int(flete_prod),
                     "descripcion": desc_prod.strip() or "Producto disponible bajo pedido.",
-                    "imagen": url_img.strip(),
+                    "imagenes": lista_imgs,
+                    "imagen": lista_imgs[0] if lista_imgs else "",
                 }
                 st.session_state.productos.append(nuevo_prod)
                 ok, msg = persistir_catalogo(
@@ -1053,6 +1113,7 @@ if st.session_state.es_admin:
             seleccion_ed = st.selectbox("Producto a editar", opciones_ed)
             idx_ed = opciones_ed.index(seleccion_ed)
             prod_ed = st.session_state.productos[idx_ed]
+            imgs_ed_actuales = "\n".join(obtener_imagenes_producto(prod_ed))
 
             with st.form("form_editar_producto_admin"):
                 ed_nombre = st.text_input("Nombre del producto *", value=str(prod_ed.get("nombre", "")))
@@ -1066,7 +1127,11 @@ if st.session_state.es_admin:
                 with ec3:
                     ed_flete = st.number_input("Flete estimado (COP)", min_value=0, value=int(prod_ed.get("flete", 0)), step=1000)
 
-                ed_imagen = st.text_input("URL de la imagen", value=str(prod_ed.get("imagen", "")))
+                ed_imagenes = st.text_area(
+                    "URLs de imágenes (una por línea)",
+                    value=imgs_ed_actuales,
+                    height=85,
+                )
                 ed_desc = st.text_area("Descripción del producto", value=str(prod_ed.get("descripcion", "")), height=110)
                 guardar_ed_btn = st.form_submit_button("Guardar cambios")
 
@@ -1074,6 +1139,7 @@ if st.session_state.es_admin:
                 if not ed_nombre.strip():
                     st.info("El producto necesita un nombre.")
                 else:
+                    lista_imgs_ed = parsear_urls_imagenes(ed_imagenes)
                     actualizado = {
                         "nombre": ed_nombre.strip(),
                         "categoria": ed_categoria.strip() or "General",
@@ -1081,7 +1147,8 @@ if st.session_state.es_admin:
                         "costo_proveedor": int(ed_costo),
                         "flete": int(ed_flete),
                         "descripcion": ed_desc.strip() or "Producto disponible bajo pedido.",
-                        "imagen": ed_imagen.strip(),
+                        "imagenes": lista_imgs_ed,
+                        "imagen": lista_imgs_ed[0] if lista_imgs_ed else "",
                     }
                     ok, msg = editar_producto(idx_ed, actualizado)
                     if ok:
