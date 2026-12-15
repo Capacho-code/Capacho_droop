@@ -36,9 +36,7 @@ st.markdown(
             height: 220px;
             border-radius: 10px;
             overflow: hidden;
-            background: rgba(255, 255, 255, 0.04);
-            padding: 8px;
-            box-sizing: border-box;
+            background: rgba(128, 128, 128, 0.08);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -50,7 +48,6 @@ st.markdown(
             width: auto;
             height: auto;
             object-fit: contain;
-            border-radius: 6px;
         }
     </style>
     """,
