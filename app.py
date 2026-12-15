@@ -9,6 +9,7 @@ import uuid
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="Capacho droop",
@@ -640,6 +641,104 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
                     st.rerun()
 
 
+def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) -> None:
+    datos_min = [
+        {
+            "nombre": str(p.get("nombre", "")),
+            "categoria": str(p.get("categoria", "General")),
+            "precio": f"${int(p.get('precio_venta', 0)):,.0f} COP",
+        }
+        for p in productos_lista
+    ]
+    json_productos = json.dumps(datos_min, ensure_ascii=False)
+    json_clave = json.dumps(clave_admin or "", ensure_ascii=False)
+
+    html_code = f"""
+    <div id="sug-live-wrap" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+      <div id="sug-live-box" style="display:none; border:1px solid rgba(148,163,184,0.35); border-radius:10px; padding:6px 8px; background:rgba(15,23,42,0.03);"></div>
+    </div>
+    <script>
+      (function() {{
+        const ITEMS = {json_productos};
+        const SECRET = {json_clave};
+        const box = document.getElementById("sug-live-box");
+
+        function findSearchInput() {{
+          const doc = window.parent ? window.parent.document : document;
+          const inputs = doc.querySelectorAll('input[aria-label="Buscar producto"]');
+          return inputs.length ? inputs[0] : null;
+        }}
+
+        function setInputValueAndSubmit(val) {{
+          const inp = findSearchInput();
+          if (!inp) return;
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          nativeSetter.call(inp, val);
+          inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+          inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+          inp.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }}));
+        }}
+
+        function renderSuggestions() {{
+          const inp = findSearchInput();
+          if (!inp) return;
+          const q = (inp.value || "").trim();
+          if (!q || (SECRET && q === SECRET)) {{
+            box.style.display = "none";
+            box.innerHTML = "";
+            return;
+          }}
+          const ql = q.toLowerCase();
+          const matches = ITEMS.filter(p =>
+            p.nombre.toLowerCase().includes(ql) || p.categoria.toLowerCase().includes(ql)
+          ).slice(0, 5);
+
+          if (!matches.length) {{
+            box.style.display = "none";
+            box.innerHTML = "";
+            return;
+          }}
+
+          box.style.display = "block";
+          box.innerHTML = "";
+          matches.forEach(item => {{
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:7px; cursor:pointer; font-size:13px;";
+            row.onmouseenter = () => row.style.background = "rgba(37,99,235,0.10)";
+            row.onmouseleave = () => row.style.background = "transparent";
+
+            const left = document.createElement("span");
+            left.innerHTML = "🔎 <strong>" + item.nombre + "</strong> <span style='opacity:0.7;'>· " + item.categoria + "</span>";
+
+            const right = document.createElement("span");
+            right.style.cssText = "font-size:12px; opacity:0.8; margin-left:10px; white-space:nowrap;";
+            right.textContent = item.precio;
+
+            row.appendChild(left);
+            row.appendChild(right);
+            row.onclick = () => setInputValueAndSubmit(item.nombre);
+            box.appendChild(row);
+          }});
+        }}
+
+        function attach() {{
+          const inp = findSearchInput();
+          if (inp && !inp.dataset.sugBound) {{
+            inp.dataset.sugBound = "1";
+            inp.addEventListener("input", renderSuggestions);
+            inp.addEventListener("focus", renderSuggestions);
+          }}
+          renderSuggestions();
+        }}
+
+        attach();
+        setInterval(attach, 400);
+      }})();
+    </script>
+    """
+    components.html(html_code, height=185, scrolling=False)
+
+
 if "usuario_id" not in st.session_state:
     st.session_state.usuario_id = f"u_{uuid.uuid4().hex[:10]}"
 
@@ -731,7 +830,7 @@ with col_busq:
     st.text_input(
         "Buscar producto",
         key="input_buscador",
-        placeholder="Buscar y presiona Enter para ver sugerencias...",
+        placeholder="Escribe para ver sugerencias...",
         label_visibility="collapsed",
         on_change=procesar_busqueda,
     )
@@ -776,32 +875,18 @@ if cat_activa != "Todas":
 else:
     productos_base_cat = productos
 
-# Sugerencias al buscar (nunca si coincide con la clave de admin)
+# Sugerencias en vivo mientras escribes en el buscador
+render_sugerencias_en_vivo(productos_base_cat, CLAVE_ADMIN)
+
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
-    sugerencias_busqueda = [
+    productos_filtrados = [
         p
         for p in productos_base_cat
         if q in str(p.get("nombre", "")).lower()
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
-    if sugerencias_busqueda:
-        with st.container(border=True):
-            st.caption("Sugerencias — toca una para filtrar:")
-            for s_idx, s_prod in enumerate(sugerencias_busqueda[:5]):
-                sc1, sc2 = st.columns([4, 1])
-                with sc1:
-                    if st.button(
-                        f"🔎 {s_prod['nombre']} · {s_prod['categoria']}",
-                        key=f"sug_busq_{s_idx}_{s_prod['nombre']}",
-                        use_container_width=True,
-                    ):
-                        st.session_state.busqueda_texto = s_prod["nombre"]
-                        st.rerun()
-                with sc2:
-                    st.caption(f"${int(s_prod['precio_venta']):,.0f} COP")
-    productos_filtrados = sugerencias_busqueda
 else:
     productos_filtrados = productos_base_cat
 
