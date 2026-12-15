@@ -238,7 +238,7 @@ def render_imagen_producto(imagen: str, nombre: str) -> None:
         )
 
 
-def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
+def buscador_en_vivo(productos: list[dict], valor_inicial: str, clave_admin: str) -> None:
     items_json = json.dumps(
         [
             {
@@ -251,6 +251,7 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
         ensure_ascii=False,
     )
     inicial_json = json.dumps(valor_inicial, ensure_ascii=False)
+    clave_json = json.dumps(clave_admin, ensure_ascii=False)
 
     html = f"""
     <div style="font-family: sans-serif; position: relative;">
@@ -259,8 +260,11 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
                 id="live-search-input"
                 type="text"
                 value={inicial_json}
-                placeholder="Escribe mientras buscas (ej. creatina, proteína, fitness)..."
+                placeholder="Buscar producto..."
                 autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
                 style="
                     flex: 1;
                     padding: 10px 14px;
@@ -302,9 +306,16 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
 
     <script>
         const productos = {items_json};
+        const claveAdmin = ({clave_json} || "").trim().toLowerCase();
         const input = document.getElementById("live-search-input");
         const clearBtn = document.getElementById("live-clear-btn");
         const box = document.getElementById("live-suggestions");
+
+        function esClaveSecreta(texto) {{
+            const raw = (texto || "").trim().toLowerCase();
+            if (!claveAdmin || !raw) return false;
+            return raw === claveAdmin;
+        }}
 
         function aplicarFiltro(valor) {{
             const url = new URL(window.parent.location.href);
@@ -318,8 +329,11 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
         }}
 
         function renderSugerencias() {{
-            const q = input.value.trim().toLowerCase();
-            if (!q) {{
+            const raw = input.value;
+            const q = raw.trim().toLowerCase();
+
+            // Si coincide exactamente con la clave de admin, no mostrar sugerencias ni coincidencia
+            if (!q || esClaveSecreta(raw)) {{
                 box.style.display = "none";
                 box.innerHTML = "";
                 return;
@@ -331,8 +345,8 @@ def buscador_en_vivo(productos: list[dict], valor_inicial: str) -> None:
             ).slice(0, 5);
 
             if (matches.length === 0) {{
-                box.style.display = "block";
-                box.innerHTML = `<div style="padding: 10px 14px; font-size: 13px; color: #9ca3af;">Sin coincidencias para "${{input.value}}"</div>`;
+                box.style.display = "none";
+                box.innerHTML = "";
                 return;
             }}
 
@@ -399,37 +413,23 @@ query_q = st.query_params.get("q", "")
 if isinstance(query_q, list):
     query_q = query_q[0] if query_q else ""
 
+# Validar si el usuario escribió la clave de administrador en el buscador
+if CLAVE_ADMIN and query_q.strip() == CLAVE_ADMIN:
+    st.session_state.es_admin = True
+    st.query_params.clear()
+    st.rerun()
+
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
-
-with st.sidebar:
-    st.header("Acceso dueño")
-    if not st.session_state.es_admin:
-        clave_ingresada = st.text_input(
-            "Clave de administración",
-            type="password",
-            placeholder="Escribe tu clave",
-        )
-        if st.button("Entrar a modo admin", use_container_width=True):
-            if clave_ingresada == CLAVE_ADMIN:
-                st.session_state.es_admin = True
-                st.rerun()
-            else:
-                st.info("Clave incorrecta.")
-    else:
-        st.success("Modo admin activo")
-        if st.button("Salir de modo admin", use_container_width=True):
-            st.session_state.es_admin = False
-            st.rerun()
 
 st.title(nombre_tienda)
 st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 
 st.markdown("**Buscar producto**")
 productos = st.session_state.productos
-buscador_en_vivo(productos, query_q)
+buscador_en_vivo(productos, "", CLAVE_ADMIN)
 
-if query_q.strip():
+if query_q.strip() and query_q.strip() != CLAVE_ADMIN:
     q = query_q.strip().lower()
     productos_filtrados = [
         p
@@ -466,7 +466,13 @@ else:
 # Panel privado solo visible para el dueño autenticado
 if st.session_state.es_admin:
     st.divider()
-    st.header("Panel privado — Capacho droop")
+    col_titulo_admin, col_salir_admin = st.columns([4, 1])
+    with col_titulo_admin:
+        st.header("Panel privado — Capacho droop")
+    with col_salir_admin:
+        if st.button("Cerrar sesión admin", use_container_width=True):
+            st.session_state.es_admin = False
+            st.rerun()
 
     if not (GITHUB_TOKEN and GITHUB_REPO):
         st.info(
@@ -577,4 +583,120 @@ if st.session_state.es_admin:
                         value=int(prod_ed.get("precio_venta", 0)),
                         step=1000,
                     )
-           
+                with ec2:
+                    ed_costo = st.number_input(
+                        "Costo proveedor (COP)",
+                        min_value=0,
+                        value=int(prod_ed.get("costo_proveedor", 0)),
+                        step=1000,
+                    )
+                with ec3:
+                    ed_flete = st.number_input(
+                        "Flete estimado (COP)",
+                        min_value=0,
+                        value=int(prod_ed.get("flete", 0)),
+                        step=1000,
+                    )
+
+                ed_imagen = st.text_input(
+                    "URL de la imagen del producto",
+                    value=str(prod_ed.get("imagen", "")),
+                )
+                ed_desc = st.text_area(
+                    "Descripción del producto",
+                    value=str(prod_ed.get("descripcion", "")),
+                    height=110,
+                )
+
+                guardar_ed_btn = st.form_submit_button("Guardar cambios")
+
+            if guardar_ed_btn:
+                if not ed_nombre.strip():
+                    st.info("El producto necesita un nombre.")
+                else:
+                    actualizado = {
+                        "nombre": ed_nombre.strip(),
+                        "categoria": ed_categoria.strip() or "General",
+                        "precio_venta": int(ed_precio),
+                        "costo_proveedor": int(ed_costo),
+                        "flete": int(ed_flete),
+                        "descripcion": ed_desc.strip()
+                        or "Producto disponible bajo pedido.",
+                        "imagen": ed_imagen.strip(),
+                    }
+                    ok, msg = editar_producto(idx_ed, actualizado)
+                    if ok:
+                        st.success(f"Cambios guardados en '{actualizado['nombre']}'.")
+                    else:
+                        st.info(f"Actualizado en sesión local. Detalle GitHub: {msg}")
+                    st.rerun()
+
+    with admin_tab3:
+        st.subheader("Calculadora de Margen y Ganancia")
+        usar_catalogo = st.checkbox("Cargar valores desde un producto del catálogo", value=True)
+
+        base_costo = 52000
+        base_flete = 14000
+        base_venta = 95000
+
+        if usar_catalogo and st.session_state.productos:
+            opciones_calc = [
+                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
+            ]
+            sel_calc = st.selectbox("Producto de referencia", opciones_calc, key="sel_calc_prod")
+            prod_calc = st.session_state.productos[opciones_calc.index(sel_calc)]
+            base_costo = int(prod_calc.get("costo_proveedor", 0))
+            base_flete = int(prod_calc.get("flete", 0))
+            base_venta = int(prod_calc.get("precio_venta", 0))
+
+        cc1, cc2, cc3, cc4 = st.columns(4)
+        with cc1:
+            calc_costo = st.number_input(
+                "Costo proveedor (COP)", min_value=0, value=base_costo, step=1000, key="calc_costo"
+            )
+        with cc2:
+            calc_flete = st.number_input(
+                "Flete por unidad (COP)", min_value=0, value=base_flete, step=1000, key="calc_flete"
+            )
+        with cc3:
+            calc_venta = st.number_input(
+                "Precio de venta (COP)", min_value=0, value=base_venta, step=1000, key="calc_venta"
+            )
+        with cc4:
+            calc_unidades = st.number_input(
+                "Unidades estimadas", min_value=1, value=1, step=1, key="calc_unidades"
+            )
+
+        costo_total_unit = int(calc_costo) + int(calc_flete)
+        ganancia_unit = int(calc_venta) - costo_total_unit
+        ganancia_total = ganancia_unit * int(calc_unidades)
+        margen_pct = (ganancia_unit / int(calc_venta) * 100) if int(calc_venta) > 0 else 0.0
+
+        m1, m2, m3 = st.columns(3)
+        with m1:
+            st.metric("Costo total unitario", f"${costo_total_unit:,.0f} COP")
+        with m2:
+            st.metric("Ganancia por unidad", f"${ganancia_unit:,.0f} COP")
+        with m3:
+            st.metric("Margen bruto", f"{margen_pct:.1f}%")
+
+        st.write(f"**Ganancia estimada para {int(calc_unidades)} unidad(es):** ${ganancia_total:,.0f} COP")
+
+    with admin_tab4:
+        st.subheader("Eliminar producto del catálogo")
+        if not st.session_state.productos:
+            st.info("No hay productos para eliminar.")
+        else:
+            opciones_el = [
+                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
+            ]
+            seleccion_el = st.selectbox("Selecciona el producto a eliminar", opciones_el, key="sel_el_prod")
+            idx_el = opciones_el.index(seleccion_el)
+
+            if st.button("Eliminar producto permanentemente", type="primary"):
+                ok, msg = eliminar_producto(idx_el)
+                if ok:
+                    st.success("Producto eliminado y sincronizado con GitHub.")
+                else:
+                    st.info(f"Eliminado en la sesión actual. Detalle GitHub: {msg}")
+                st.rerun()
