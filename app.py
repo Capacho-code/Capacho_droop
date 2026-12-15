@@ -31,12 +31,6 @@ st.markdown(
         .stAlert {
             border-color: #2563eb !important;
         }
-        .card-img-link {
-            display: block;
-            text-decoration: none;
-            cursor: pointer;
-            margin-bottom: 8px;
-        }
         .card-img-box {
             width: 100%;
             height: 240px;
@@ -46,13 +40,8 @@ st.markdown(
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+            margin-bottom: 6px;
             border: 1px solid rgba(148, 163, 184, 0.12);
-        }
-        .card-img-link:hover .card-img-box {
-            transform: scale(1.01);
-            border-color: rgba(37, 99, 235, 0.55);
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }
         .card-img-box img {
             width: 100%;
@@ -570,11 +559,7 @@ def eliminar_resena_por_id(resena_id: str) -> tuple[bool, str]:
     return False, "Reseña no encontrada."
 
 
-def limpiar_query_imagen() -> None:
-    st.query_params.pop("ver_img", None)
-
-
-@st.dialog("Imagen completa", width="small", on_dismiss=limpiar_query_imagen)
+@st.dialog("Imagen completa", width="small")
 def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, state_key: str) -> None:
     if not imgs:
         st.info("Este producto no tiene imágenes disponibles.")
@@ -606,6 +591,55 @@ def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, s
                 st.rerun()
 
 
+def activar_clic_imagen_en_tarjeta(btn_key: str, nombre_prod: str, imgs: list[str], idx_actual: int, state_key: str) -> None:
+    """Convierte el botón asociado a la tarjeta en un disparador invisible sobre la imagen sin recargar la página."""
+    json_key = json.dumps(btn_key)
+    json_nombre = json.dumps(nombre_prod)
+    json_imgs = json.dumps(imgs)
+    json_idx = json.dumps(idx_actual)
+    json_state_k = json.dumps(state_key)
+
+    html_trigger = f"""
+    <script>
+      (function() {{
+        const BTN_KEY = {json_key};
+        const NOME = {json_nombre};
+        const IMGS = {json_imgs};
+        const IDX = {json_idx};
+        const ST_K = {json_state_k};
+        const doc = window.parent ? window.parent.document : document;
+
+        function bindImgToButton() {{
+          const allButtons = doc.querySelectorAll('button');
+          let targetBtn = null;
+          for (const b of allButtons) {{
+            if (b.dataset && b.dataset.imgTrigger === BTN_KEY) {{
+              targetBtn = b;
+              break;
+            }}
+            const testId = b.getAttribute('data-testid') || '';
+            if (testId.includes(BTN_KEY) || (b.innerText && b.innerText.includes('__IMG_OPEN__:' + BTN_KEY))) {{
+              targetBtn = b;
+              b.dataset.imgTrigger = BTN_KEY;
+              const wrap = b.closest('[data-testid="stButton"]');
+              if (wrap) {{
+                wrap.style.cssText = "position:relative; margin-top:-246px; height:240px; width:100%; z-index:5; opacity:0; cursor:pointer;";
+              }}
+              b.style.cssText = "width:100%; height:100%; cursor:pointer;";
+              break;
+            }}
+          }}
+        }}
+
+        bindImgToButton();
+        setTimeout(bindImgToButton, 120);
+        setTimeout(bindImgToButton, 400);
+      }})();
+    </script>
+    """
+    components.html(html_trigger, height=0, scrolling=False)
+
+
 def render_galeria_producto(prod: dict, clave_base: str) -> None:
     imgs = obtener_imagenes_producto(prod)
     nombre = str(prod.get("nombre", "Producto"))
@@ -621,13 +655,16 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
     idx_actual = st.session_state.get(idx_key, 0) % len(imgs)
     st.session_state[idx_key] = idx_actual
 
-    token_img = urllib.parse.quote(f"{clave_base}|{idx_actual}", safe="")
     st.markdown(
-        f'<a class="card-img-link" href="?ver_img={token_img}" target="_self" title="Toca para ver completa">'
-        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>'
-        f'</a>',
+        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>',
         unsafe_allow_html=True,
     )
+
+    open_key = f"open_img_{clave_base}"
+    if st.button(f"__IMG_OPEN__:{open_key}", key=open_key, use_container_width=True):
+        modal_imagen_completa(nombre, imgs, idx_actual, idx_key)
+
+    activar_clic_imagen_en_tarjeta(open_key, nombre, imgs, idx_actual, idx_key)
 
     if len(imgs) > 1:
         c_prev, c_info, c_next = st.columns([1, 2, 1])
@@ -1026,29 +1063,6 @@ if termino_activo and termino_activo != CLAVE_ADMIN:
     ]
 else:
     productos_filtrados = productos_base_cat
-
-# Abrir imagen al tocarla en la tarjeta
-token_solicitado = st.query_params.get("ver_img")
-if token_solicitado:
-    partes = str(token_solicitado).rsplit("|", 1)
-    if len(partes) == 2:
-        clave_buscada, idx_str = partes
-        try:
-            idx_num = int(idx_str)
-        except ValueError:
-            idx_num = 0
-        for p_item in productos:
-            imgs_p = obtener_imagenes_producto(p_item)
-            if imgs_p and clave_buscada.endswith(f"_{p_item.get('nombre', '')}"):
-                state_k = f"img_idx_{clave_buscada}"
-                st.session_state[state_k] = idx_num % len(imgs_p)
-                modal_imagen_completa(
-                    str(p_item.get("nombre", "Producto")),
-                    imgs_p,
-                    idx_num,
-                    state_k,
-                )
-                break
 
 st.subheader(f"Productos · {cat_activa}" if cat_activa != "Todas" else "Productos")
 
