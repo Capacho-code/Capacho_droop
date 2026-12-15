@@ -31,6 +31,12 @@ st.markdown(
         .stAlert {
             border-color: #2563eb !important;
         }
+        .card-img-link {
+            display: block;
+            text-decoration: none;
+            cursor: pointer;
+            margin-bottom: 8px;
+        }
         .card-img-box {
             width: 100%;
             height: 240px;
@@ -40,13 +46,41 @@ st.markdown(
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 8px;
+            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+            border: 1px solid rgba(148, 163, 184, 0.12);
+        }
+        .card-img-link:hover .card-img-box {
+            transform: scale(1.01);
+            border-color: rgba(37, 99, 235, 0.55);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }
         .card-img-box img {
             width: 100%;
             height: 100%;
             object-fit: cover;
             object-position: center;
+        }
+        .modal-img-box {
+            width: 100%;
+            min-height: 280px;
+            max-height: 75vh;
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(17, 24, 39, 0.55);
+            padding: 12px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 12px;
+        }
+        .modal-img-box img {
+            max-width: 100%;
+            max-height: 70vh;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
         }
     </style>
     """,
@@ -537,6 +571,46 @@ def eliminar_resena_por_id(resena_id: str) -> tuple[bool, str]:
     return False, "Reseña no encontrada."
 
 
+def limpiar_query_imagen() -> None:
+    st.query_params.pop("ver_img", None)
+
+
+@st.dialog("Imagen completa", width="large", on_dismiss=limpiar_query_imagen)
+def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, state_key: str) -> None:
+    if not imgs:
+        st.info("Este producto no tiene imágenes disponibles.")
+        return
+
+    idx_actual = st.session_state.get(state_key, idx_inicial) % len(imgs)
+    st.session_state[state_key] = idx_actual
+
+    st.markdown(f"**{nombre_prod}**")
+    st.markdown(
+        f'<div class="modal-img-box"><img src="{imgs[idx_actual]}" alt="{nombre_prod}"/></div>',
+        unsafe_allow_html=True,
+    )
+
+    if len(imgs) > 1:
+        c_prev, c_info, c_next = st.columns([1, 2, 1])
+        with c_prev:
+            if st.button("◀ Anterior", key=f"m_prev_{state_key}", use_container_width=True):
+                st.session_state[state_key] = (idx_actual - 1) % len(imgs)
+                st.rerun()
+        with c_info:
+            st.markdown(
+                f"<div style='text-align:center; font-size:13px; padding-top:6px;'>Imagen {idx_actual + 1} de {len(imgs)}</div>",
+                unsafe_allow_html=True,
+            )
+        with c_next:
+            if st.button("Siguiente ▶", key=f"m_next_{state_key}", use_container_width=True):
+                st.session_state[state_key] = (idx_actual + 1) % len(imgs)
+                st.rerun()
+
+    if st.button("Cerrar", key=f"m_close_{state_key}", use_container_width=True):
+        limpiar_query_imagen()
+        st.rerun()
+
+
 def render_galeria_producto(prod: dict, clave_base: str) -> None:
     imgs = obtener_imagenes_producto(prod)
     nombre = str(prod.get("nombre", "Producto"))
@@ -548,36 +622,33 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
         )
         return
 
-    if len(imgs) == 1:
-        st.markdown(
-            f'<div class="card-img-box"><img src="{imgs[0]}" alt="{nombre}"/></div>',
-            unsafe_allow_html=True,
-        )
-        return
-
     idx_key = f"img_idx_{clave_base}"
     idx_actual = st.session_state.get(idx_key, 0) % len(imgs)
     st.session_state[idx_key] = idx_actual
 
+    token_img = urllib.parse.quote(f"{clave_base}|{idx_actual}", safe="")
     st.markdown(
-        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>',
+        f'<a class="card-img-link" href="?ver_img={token_img}" target="_self" title="Toca para ver completa">'
+        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>'
+        f'</a>',
         unsafe_allow_html=True,
     )
 
-    c_prev, c_info, c_next = st.columns([1, 2, 1])
-    with c_prev:
-        if st.button("◀", key=f"prev_{clave_base}", use_container_width=True):
-            st.session_state[idx_key] = (idx_actual - 1) % len(imgs)
-            st.rerun()
-    with c_info:
-        st.markdown(
-            f"<div style='text-align:center; font-size:12px; opacity:0.8; padding-top:6px;'>{idx_actual + 1} / {len(imgs)}</div>",
-            unsafe_allow_html=True,
-        )
-    with c_next:
-        if st.button("▶", key=f"next_{clave_base}", use_container_width=True):
-            st.session_state[idx_key] = (idx_actual + 1) % len(imgs)
-            st.rerun()
+    if len(imgs) > 1:
+        c_prev, c_info, c_next = st.columns([1, 2, 1])
+        with c_prev:
+            if st.button("◀", key=f"prev_{clave_base}", use_container_width=True):
+                st.session_state[idx_key] = (idx_actual - 1) % len(imgs)
+                st.rerun()
+        with c_info:
+            st.markdown(
+                f"<div style='text-align:center; font-size:12px; opacity:0.8; padding-top:6px;'>{idx_actual + 1} / {len(imgs)}</div>",
+                unsafe_allow_html=True,
+            )
+        with c_next:
+            if st.button("▶", key=f"next_{clave_base}", use_container_width=True):
+                st.session_state[idx_key] = (idx_actual + 1) % len(imgs)
+                st.rerun()
 
 
 def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clave_suffix: str) -> None:
@@ -960,6 +1031,29 @@ if termino_activo and termino_activo != CLAVE_ADMIN:
     ]
 else:
     productos_filtrados = productos_base_cat
+
+# Abrir imagen al tocarla en la tarjeta
+token_solicitado = st.query_params.get("ver_img")
+if token_solicitado:
+    partes = str(token_solicitado).rsplit("|", 1)
+    if len(partes) == 2:
+        clave_buscada, idx_str = partes
+        try:
+            idx_num = int(idx_str)
+        except ValueError:
+            idx_num = 0
+        for p_item in productos:
+            imgs_p = obtener_imagenes_producto(p_item)
+            if imgs_p and clave_buscada.endswith(f"_{p_item.get('nombre', '')}"):
+                state_k = f"img_idx_{clave_buscada}"
+                st.session_state[state_k] = idx_num % len(imgs_p)
+                modal_imagen_completa(
+                    str(p_item.get("nombre", "Producto")),
+                    imgs_p,
+                    idx_num,
+                    state_k,
+                )
+                break
 
 st.subheader(f"Productos · {cat_activa}" if cat_activa != "Todas" else "Productos")
 
