@@ -654,17 +654,28 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
     json_clave = json.dumps(clave_admin or "", ensure_ascii=False)
 
     html_code = f"""
-    <div style="width:100%; box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; margin:0; padding:0;">
-      <div id="sug-live-box" style="display:none; width:100%; box-sizing:border-box; border:1px solid rgba(148,163,184,0.28); border-radius:10px; padding:6px; background:#111827; color:#f3f4f6; overflow:hidden;"></div>
-    </div>
     <script>
       (function() {{
         const ITEMS = {json_productos};
         const SECRET = {json_clave};
-        const box = document.getElementById("sug-live-box");
+        const doc = window.parent ? window.parent.document : document;
+        const BOX_ID = "capacho-live-suggestions";
+
+        function ensureBox(inp) {{
+          let box = doc.getElementById(BOX_ID);
+          if (!box && inp) {{
+            const anchor = inp.closest('[data-testid="stTextInput"]') || inp.parentElement;
+            if (anchor && anchor.parentElement) {{
+              box = doc.createElement("div");
+              box.id = BOX_ID;
+              box.style.cssText = "display:none; width:100%; box-sizing:border-box; margin-top:6px; border:1px solid rgba(148,163,184,0.28); border-radius:10px; padding:6px; background:#111827; color:#f3f4f6; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; z-index:50;";
+              anchor.insertAdjacentElement("afterend", box);
+            }}
+          }}
+          return box;
+        }}
 
         function findSearchInput() {{
-          const doc = window.parent ? window.parent.document : document;
           const inputs = doc.querySelectorAll('input[aria-label="Buscar producto"]');
           return inputs.length ? inputs[0] : null;
         }}
@@ -682,12 +693,16 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
         function renderSuggestions() {{
           const inp = findSearchInput();
           if (!inp) return;
+          const box = ensureBox(inp);
+          if (!box) return;
+
           const q = (inp.value || "").trim();
           if (!q || (SECRET && q === SECRET)) {{
             box.style.display = "none";
             box.innerHTML = "";
             return;
           }}
+
           const ql = q.toLowerCase();
           const matches = ITEMS.filter(p =>
             p.nombre.toLowerCase().includes(ql) || p.categoria.toLowerCase().includes(ql)
@@ -702,16 +717,16 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
           box.style.display = "block";
           box.innerHTML = "";
           matches.forEach(item => {{
-            const row = document.createElement("div");
+            const row = doc.createElement("div");
             row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 10px; border-radius:8px; cursor:pointer; font-size:13px; color:#f3f4f6; box-sizing:border-box; width:100%;";
             row.onmouseenter = () => row.style.background = "rgba(37,99,235,0.22)";
             row.onmouseleave = () => row.style.background = "transparent";
 
-            const left = document.createElement("div");
+            const left = doc.createElement("div");
             left.style.cssText = "min-width:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
             left.innerHTML = "<span style='margin-right:6px;'>🔎</span><strong style='color:#f9fafb;'>" + item.nombre + "</strong> <span style='color:#9ca3af; font-size:12px;'>· " + item.categoria + "</span>";
 
-            const right = document.createElement("span");
+            const right = doc.createElement("span");
             right.style.cssText = "font-size:12px; font-weight:600; color:#60a5fa; white-space:nowrap; flex-shrink:0;";
             right.textContent = item.precio;
 
@@ -737,7 +752,7 @@ def render_sugerencias_en_vivo(productos_lista: list[dict], clave_admin: str) ->
       }})();
     </script>
     """
-    components.html(html_code, height=195, scrolling=False)
+    components.html(html_code, height=0, scrolling=False)
 
 
 if "usuario_id" not in st.session_state:
