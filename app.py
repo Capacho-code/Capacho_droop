@@ -62,21 +62,20 @@ st.markdown(
         }
         .modal-img-box {
             width: 100%;
-            min-height: 280px;
-            max-height: 75vh;
-            border-radius: 12px;
+            max-height: 420px;
+            border-radius: 10px;
             overflow: hidden;
-            background: rgba(17, 24, 39, 0.55);
-            padding: 12px;
+            background: rgba(128, 128, 128, 0.08);
+            padding: 8px;
             box-sizing: border-box;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
         }
         .modal-img-box img {
             max-width: 100%;
-            max-height: 70vh;
+            max-height: 400px;
             width: auto;
             height: auto;
             object-fit: contain;
@@ -575,7 +574,7 @@ def limpiar_query_imagen() -> None:
     st.query_params.pop("ver_img", None)
 
 
-@st.dialog("Imagen completa", width="large", on_dismiss=limpiar_query_imagen)
+@st.dialog("Imagen completa", width="small", on_dismiss=limpiar_query_imagen)
 def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, state_key: str) -> None:
     if not imgs:
         st.info("Este producto no tiene imágenes disponibles.")
@@ -593,22 +592,18 @@ def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, s
     if len(imgs) > 1:
         c_prev, c_info, c_next = st.columns([1, 2, 1])
         with c_prev:
-            if st.button("◀ Anterior", key=f"m_prev_{state_key}", use_container_width=True):
+            if st.button("◀", key=f"m_prev_{state_key}", use_container_width=True):
                 st.session_state[state_key] = (idx_actual - 1) % len(imgs)
                 st.rerun()
         with c_info:
             st.markdown(
-                f"<div style='text-align:center; font-size:13px; padding-top:6px;'>Imagen {idx_actual + 1} de {len(imgs)}</div>",
+                f"<div style='text-align:center; font-size:12px; opacity:0.8; padding-top:6px;'>{idx_actual + 1} / {len(imgs)}</div>",
                 unsafe_allow_html=True,
             )
         with c_next:
-            if st.button("Siguiente ▶", key=f"m_next_{state_key}", use_container_width=True):
+            if st.button("▶", key=f"m_next_{state_key}", use_container_width=True):
                 st.session_state[state_key] = (idx_actual + 1) % len(imgs)
                 st.rerun()
-
-    if st.button("Cerrar", key=f"m_close_{state_key}", use_container_width=True):
-        limpiar_query_imagen()
-        st.rerun()
 
 
 def render_galeria_producto(prod: dict, clave_base: str) -> None:
