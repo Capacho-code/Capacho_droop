@@ -530,102 +530,80 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
     resena_propia = buscar_resena_usuario(prod_nombre, usuario_actual_id)
 
     with st.container(border=True):
-        col_r_head, col_r_close = st.columns([4, 1])
-        with col_r_head:
-            st.markdown(f"**Reseñas — {prod_nombre}**")
+        h_izq, h_der = st.columns([5, 1])
+        with h_izq:
             if cant_act > 0:
                 st.markdown(
-                    f'{estrellas_doradas_html(prom_act, tamano_px=15)} '
-                    f'<span style="font-size:13px; color:#9ca3af;"><strong>{prom_act:.1f}/5</strong> '
-                    f'({cant_act} calificación{"es" if cant_act != 1 else ""})</span>',
+                    f'{estrellas_doradas_html(prom_act, tamano_px=14)} '
+                    f'<span style="font-size:12px; color:#9ca3af;"><strong>{prom_act:.1f}/5</strong> ({cant_act})</span>',
                     unsafe_allow_html=True,
                 )
             else:
-                st.caption("Sin reseñas aún. ¡Deja la primera!")
-        with col_r_close:
+                st.caption("Sin calificaciones aún")
+        with h_der:
             if st.button("✖", key=f"cerrar_res_{clave_suffix}", use_container_width=True):
                 st.session_state.producto_resenas_abierto = None
                 st.rerun()
 
         if resena_propia:
-            st.caption("Ya dejaste una reseña aquí (1 por usuario). Puedes editarla o borrarla:")
             with st.form(f"form_editar_resena_{clave_suffix}_{resena_propia.get('id')}"):
                 est_actual = int(resena_propia.get("estrellas", 5))
                 estrellas_edit = st.selectbox(
-                    "Estrellas *",
+                    "Tu calificación",
                     options=[5, 4, 3, 2, 1],
                     index=[5, 4, 3, 2, 1].index(est_actual) if est_actual in [5, 4, 3, 2, 1] else 0,
-                    format_func=lambda x: f"{'⭐' * x} ({x} estrella{'s' if x != 1 else ''})",
-                )
-                autor_edit = st.text_input(
-                    "Tu nombre (opcional)",
-                    value=str(resena_propia.get("autor", "Cliente")),
+                    format_func=lambda x: f"{'⭐' * x} ({x})",
                 )
                 comentario_edit = st.text_area(
                     f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
                     value=str(resena_propia.get("comentario", "")),
-                    height=75,
+                    height=65,
                 )
-                st.caption(f"Palabras: {contar_palabras(comentario_edit)} / {MAX_PALABRAS_RESENA}")
-
-                b_guardar_ed, b_borrar_propia = st.columns(2)
-                with b_guardar_ed:
-                    guardar_ed_res = st.form_submit_button("Guardar edición")
-                with b_borrar_propia:
-                    borrar_ed_res = st.form_submit_button("Borrar mi reseña")
+                b1, b2 = st.columns(2)
+                with b1:
+                    guardar_ed_res = st.form_submit_button("Guardar")
+                with b2:
+                    borrar_ed_res = st.form_submit_button("Borrar")
 
             if guardar_ed_res:
-                n_palabras = contar_palabras(comentario_edit)
-                if n_palabras > MAX_PALABRAS_RESENA:
-                    st.error(
-                        f"Máximo {MAX_PALABRAS_RESENA} palabras (tienes {n_palabras})."
-                    )
-                elif contiene_insultos(autor_edit, comentario_edit):
-                    st.error("No se permiten groserías ni lenguaje ofensivo.")
+                n_pal = contar_palabras(comentario_edit)
+                if n_pal > MAX_PALABRAS_RESENA:
+                    st.error(f"Máx. {MAX_PALABRAS_RESENA} palabras.")
+                elif contiene_insultos(comentario_edit):
+                    st.error("Sin groserías, por favor.")
                 else:
                     for r in st.session_state.resenas:
                         if r.get("id") == resena_propia.get("id"):
-                            r["autor"] = autor_edit.strip() or "Cliente"
                             r["estrellas"] = int(estrellas_edit)
                             r["comentario"] = comentario_edit.strip()
                             r["fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M") + " (editada)"
-                    persistir_resenas(
-                        st.session_state.resenas,
-                        f"Editar reseña en {prod_nombre}",
-                    )
-                    st.success("Reseña actualizada.")
+                    persistir_resenas(st.session_state.resenas, f"Editar reseña en {prod_nombre}")
                     st.rerun()
 
             if borrar_ed_res:
                 eliminar_resena_por_id(resena_propia.get("id", ""))
-                st.success("Reseña eliminada.")
                 st.rerun()
         else:
             with st.form(f"form_nueva_resena_{clave_suffix}", clear_on_submit=True):
                 estrellas_sel = st.selectbox(
-                    "Calificación *",
+                    "Calificación",
                     options=[5, 4, 3, 2, 1],
-                    format_func=lambda x: f"{'⭐' * x} ({x} estrella{'s' if x != 1 else ''})",
+                    format_func=lambda x: f"{'⭐' * x} ({x})",
                 )
-                autor_res = st.text_input(
-                    "Tu nombre (opcional)",
-                    placeholder="Ej. Andrés, Cliente...",
-                )
+                autor_res = st.text_input("Nombre (opcional)", placeholder="Tu nombre")
                 comentario_res = st.text_area(
                     f"Comentario (opcional, máx. {MAX_PALABRAS_RESENA} palabras)",
-                    placeholder="Escribe tu opinión (opcional)...",
-                    height=75,
+                    placeholder="Breve opinión...",
+                    height=65,
                 )
-                enviar_res = st.form_submit_button("Publicar reseña")
+                enviar_res = st.form_submit_button("Publicar")
 
             if enviar_res:
-                n_palabras = contar_palabras(comentario_res)
-                if n_palabras > MAX_PALABRAS_RESENA:
-                    st.error(
-                        f"Máximo {MAX_PALABRAS_RESENA} palabras (tienes {n_palabras})."
-                    )
+                n_pal = contar_palabras(comentario_res)
+                if n_pal > MAX_PALABRAS_RESENA:
+                    st.error(f"Máx. {MAX_PALABRAS_RESENA} palabras.")
                 elif contiene_insultos(autor_res, comentario_res):
-                    st.error("No se permiten groserías ni lenguaje ofensivo.")
+                    st.error("Sin groserías, por favor.")
                 else:
                     nueva_res = {
                         "id": f"res-{uuid.uuid4().hex[:6]}",
@@ -641,36 +619,25 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
                         st.session_state.resenas,
                         f"Nueva reseña ({estrellas_sel}★) en {prod_nombre}",
                     )
-                    st.success("¡Reseña publicada!")
                     st.rerun()
 
-        if resenas_prod:
-            st.markdown("**Opiniones**")
-            for r_item in reversed(resenas_prod):
-                est_num = int(r_item.get("estrellas", 5))
-                est_html = estrellas_doradas_html(est_num, tamano_px=15)
-                es_mia = r_item.get("autor_id") == usuario_actual_id
-                with st.container(border=True):
-                    c_txt, c_del = st.columns([5, 1] if st.session_state.es_admin else [1, 0.01])
-                    with c_txt:
-                        etiqueta_tu = " <em>(tú)</em>" if es_mia else ""
-                        st.markdown(
-                            f'<strong>{r_item.get("autor", "Cliente")}</strong> · {est_html} '
-                            f'<span style="font-size:13px; color:#9ca3af;">({est_num}/5){etiqueta_tu}</span>',
-                            unsafe_allow_html=True,
-                        )
-                        st.caption(r_item.get("fecha", ""))
-                        if r_item.get("comentario"):
-                            st.write(r_item.get("comentario", ""))
-                    if st.session_state.es_admin:
-                        with c_del:
-                            if st.button(
-                                "🗑️",
-                                key=f"del_res_{clave_suffix}_{r_item.get('id')}",
-                                use_container_width=True,
-                            ):
-                                eliminar_resena_por_id(r_item.get("id", ""))
-                                st.rerun()
+        for r_item in reversed(resenas_prod[-5:]):
+            est_num = int(r_item.get("estrellas", 5))
+            est_html = estrellas_doradas_html(est_num, tamano_px=13)
+            es_mia = r_item.get("autor_id") == usuario_actual_id
+            marca_mia = " *(tú)*" if es_mia else ""
+            st.markdown(
+                f'<div style="font-size:13px; padding:4px 0; border-top:1px solid rgba(128,128,128,0.18);">'
+                f'<strong>{r_item.get("autor", "Cliente")}</strong>{marca_mia} · {est_html}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            if r_item.get("comentario"):
+                st.caption(r_item.get("comentario", ""))
+            if st.session_state.es_admin:
+                if st.button("🗑️ Eliminar reseña", key=f"del_res_{clave_suffix}_{r_item.get('id')}"):
+                    eliminar_resena_por_id(r_item.get("id", ""))
+                    st.rerun()
 
 
 if "usuario_id" not in st.session_state:
@@ -688,10 +655,6 @@ if "sync_aviso" not in st.session_state:
     st.session_state.sync_aviso = ""
 if "busqueda_texto" not in st.session_state:
     st.session_state.busqueda_texto = ""
-if "mostrar_buzon" not in st.session_state:
-    st.session_state.mostrar_buzon = False
-if "mostrar_categorias" not in st.session_state:
-    st.session_state.mostrar_categorias = False
 if "categoria_seleccionada" not in st.session_state:
     st.session_state.categoria_seleccionada = "Todas"
 if "producto_resenas_abierto" not in st.session_state:
@@ -712,60 +675,31 @@ def procesar_busqueda() -> None:
         st.session_state.busqueda_texto = texto
 
 
-# Encabezado con botón de buzón en la esquina superior derecha
-col_header, col_btn_buzon = st.columns([4, 1])
+# Encabezado con buzón compacto arriba a la derecha
+col_header, col_btn_buzon = st.columns([5, 1])
 with col_header:
     st.title(nombre_tienda)
     st.caption("Catálogo disponible con pedido directo por WhatsApp.")
 with col_btn_buzon:
     st.write("")
-    etiqueta_buzon = (
-        "✖ Cerrar buzón" if st.session_state.mostrar_buzon else "💡 Sugerir producto"
-    )
-    if st.button(etiqueta_buzon, use_container_width=True):
-        st.session_state.mostrar_buzon = not st.session_state.mostrar_buzon
-        st.rerun()
-
-# Desplegable del buzón de sugerencias cuando el usuario toca el botón superior derecho
-if st.session_state.mostrar_buzon:
-    with st.container(border=True):
-        st.subheader("Buzón de sugerencias")
-        st.caption("¿Buscas algún producto que aún no tenemos? Déjalo aquí y lo revisamos.")
+    with st.popover("💡 Sugerir", use_container_width=True):
+        st.markdown("**Sugerir un producto**")
         with st.form("form_buzon_sugerencias", clear_on_submit=True):
-            sug_producto = st.text_input(
-                "Producto que te gustaría ver en la tienda *",
-                placeholder="Ej. Creatina sin sabor 500g, magnesio, pre-entreno...",
-            )
-            sc1, sc2 = st.columns(2)
-            with sc1:
-                sug_categoria = st.text_input(
-                    "Categoría (opcional)",
-                    placeholder="Ej. Suplementos / Fitness",
-                )
-            with sc2:
-                sug_contacto = st.text_input(
-                    "Tu nombre o WhatsApp (opcional)",
-                    placeholder="Para avisarte si lo traemos",
-                )
-            sug_detalle = st.text_area(
-                "Detalles o marca preferida (opcional)",
-                placeholder="Presentación, sabor, presupuesto estimado...",
-                height=80,
-            )
-            enviar_sug = st.form_submit_button("Enviar sugerencia")
+            sug_producto = st.text_input("Producto *", placeholder="Ej. Creatina, magnesio...")
+            sug_contacto = st.text_input("Contacto (opcional)", placeholder="Nombre o WhatsApp")
+            sug_detalle = st.text_area("Detalle (opcional)", placeholder="Presentación o nota...", height=65)
+            enviar_sug = st.form_submit_button("Enviar")
 
         if enviar_sug:
             if not sug_producto.strip():
-                st.info("Escribe al menos el nombre del producto que quieres sugerir.")
-            elif contiene_insultos(sug_producto, sug_categoria, sug_contacto, sug_detalle):
-                st.error(
-                    "No se permiten groserías ni lenguaje ofensivo en el buzón. Por favor escribe tu sugerencia con respeto."
-                )
+                st.info("Escribe el producto.")
+            elif contiene_insultos(sug_producto, sug_contacto, sug_detalle):
+                st.error("Sin groserías, por favor.")
             else:
                 nueva_sug = {
                     "id": f"sug-{uuid.uuid4().hex[:6]}",
                     "producto": sug_producto.strip(),
-                    "categoria": sug_categoria.strip() or "General",
+                    "categoria": "General",
                     "detalle": sug_detalle.strip(),
                     "contacto": sug_contacto.strip() or "Anónimo",
                     "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -775,43 +709,30 @@ if st.session_state.mostrar_buzon:
                     st.session_state.sugerencias,
                     f"Nueva sugerencia: {nueva_sug['producto']}",
                 )
-                st.success("¡Gracias! Tu sugerencia quedó enviada al administrador.")
-
-# Buscador principal + botón desplegable de categorías
-col_busq, col_cat_btn, col_limp = st.columns([4, 1.3, 0.9])
-with col_busq:
-    st.text_input(
-        "Buscar producto",
-        key="input_buscador",
-        placeholder="Buscar por nombre, categoría o descripción...",
-        label_visibility="collapsed",
-        on_change=procesar_busqueda,
-    )
-with col_cat_btn:
-    etiqueta_cat = (
-        f"📂 {st.session_state.categoria_seleccionada}"
-        if st.session_state.categoria_seleccionada != "Todas"
-        else "📂 Categorías"
-    )
-    if st.button(etiqueta_cat, use_container_width=True):
-        st.session_state.mostrar_categorias = not st.session_state.mostrar_categorias
-        st.rerun()
-with col_limp:
-    if st.button("Limpiar", use_container_width=True):
-        st.session_state.busqueda_texto = ""
-        st.session_state.input_buscador = ""
-        st.session_state.categoria_seleccionada = "Todas"
-        st.rerun()
+                st.success("¡Enviada!")
 
 productos = st.session_state.productos
 categorias_disp = ["Todas"] + obtener_categorias(productos)
 if st.session_state.categoria_seleccionada not in categorias_disp:
     st.session_state.categoria_seleccionada = "Todas"
 
-# Lista desplegable de categorías al tocar el botón
-if st.session_state.mostrar_categorias:
-    with st.container(border=True):
-        st.markdown("**Selecciona una categoría**")
+# Buscador + lista desplegable compacta de categorías + limpiar
+col_busq, col_cat_pop, col_limp = st.columns([4.5, 1.4, 0.9])
+with col_busq:
+    st.text_input(
+        "Buscar producto",
+        key="input_buscador",
+        placeholder="Buscar producto...",
+        label_visibility="collapsed",
+        on_change=procesar_busqueda,
+    )
+with col_cat_pop:
+    etiqueta_cat = (
+        f"📂 {st.session_state.categoria_seleccionada}"
+        if st.session_state.categoria_seleccionada != "Todas"
+        else "📂 Categorías"
+    )
+    with st.popover(etiqueta_cat, use_container_width=True):
         for cat_item in categorias_disp:
             es_activa = st.session_state.categoria_seleccionada == cat_item
             conteo = (
@@ -823,20 +744,20 @@ if st.session_state.mostrar_categorias:
                     if str(p.get("categoria", "")).strip().lower() == cat_item.lower()
                 )
             )
-            marca = "● " if es_activa else "• "
-            if st.button(
-                f"{marca}{cat_item} ({conteo})",
-                key=f"cat_item_{cat_item}",
-                use_container_width=True,
-            ):
+            prefijo = "✓ " if es_activa else ""
+            if st.button(f"{prefijo}{cat_item} ({conteo})", key=f"cat_pop_{cat_item}", use_container_width=True):
                 st.session_state.categoria_seleccionada = cat_item
-                st.session_state.mostrar_categorias = False
                 st.rerun()
+with col_limp:
+    if st.button("Limpiar", use_container_width=True):
+        st.session_state.busqueda_texto = ""
+        st.session_state.input_buscador = ""
+        st.session_state.categoria_seleccionada = "Todas"
+        st.rerun()
 
 termino_activo = st.session_state.busqueda_texto.strip()
 cat_activa = st.session_state.categoria_seleccionada
 
-# Filtrar primero por categoría si no es "Todas"
 if cat_activa != "Todas":
     productos_base_cat = [
         p
@@ -846,7 +767,6 @@ if cat_activa != "Todas":
 else:
     productos_base_cat = productos
 
-# Luego aplicar búsqueda textual si existe y no es la clave de admin
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
     productos_filtrados = [
@@ -856,18 +776,10 @@ if termino_activo and termino_activo != CLAVE_ADMIN:
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
     ]
-    if productos_filtrados:
-        sugerencias_txt = " · ".join(
-            [f"{p['nombre']} (${int(p['precio_venta']):,.0f})" for p in productos_filtrados[:4]]
-        )
-        st.caption(f"Coincidencias: {sugerencias_txt}")
 else:
     productos_filtrados = productos_base_cat
 
-titulo_prod = (
-    f"Productos · {cat_activa}" if cat_activa != "Todas" else "Productos"
-)
-st.subheader(titulo_prod)
+st.subheader(f"Productos · {cat_activa}" if cat_activa != "Todas" else "Productos")
 
 if not productos_filtrados:
     st.info("No encontramos productos con ese filtro.")
@@ -885,12 +797,12 @@ else:
             if total_calif > 0:
                 st.markdown(
                     f'{estrellas_html} <span style="font-size:13px; color:#9ca3af; margin-left:4px;">'
-                    f'<strong>{promedio:.1f}/5</strong> ({total_calif} calificación{"es" if total_calif != 1 else ""})</span>',
+                    f'<strong>{promedio:.1f}/5</strong> ({total_calif})</span>',
                     unsafe_allow_html=True,
                 )
             else:
                 st.markdown(
-                    f'{estrellas_html} <span style="font-size:13px; color:#9ca3af; margin-left:4px;">Sin calificaciones aún</span>',
+                    f'{estrellas_html} <span style="font-size:13px; color:#9ca3af; margin-left:4px;">Sin calificaciones</span>',
                     unsafe_allow_html=True,
                 )
 
@@ -960,12 +872,10 @@ if st.session_state.es_admin:
     )
 
     with admin_tab1:
-        st.subheader("Nuevo producto (se guarda directo en productos.json)")
+        st.subheader("Nuevo producto")
         categorias_existentes = obtener_categorias(st.session_state.productos)
         with st.form("form_nuevo_producto_admin", clear_on_submit=True):
             nombre_prod = st.text_input("Nombre del producto *")
-            if categorias_existentes:
-                st.caption(f"Categorías actuales: {', '.join(categorias_existentes)}")
             categoria_prod = st.text_input(
                 "Categoría",
                 value=categorias_existentes[0] if categorias_existentes else "Suplementos / Fitness",
@@ -973,51 +883,27 @@ if st.session_state.es_admin:
 
             c1, c2, c3 = st.columns(3)
             with c1:
-                precio_prod = st.number_input(
-                    "Precio de venta (COP) *",
-                    min_value=0,
-                    value=95000,
-                    step=1000,
-                )
+                precio_prod = st.number_input("Precio de venta (COP) *", min_value=0, value=95000, step=1000)
             with c2:
-                costo_prod = st.number_input(
-                    "Costo proveedor (COP)",
-                    min_value=0,
-                    value=50000,
-                    step=1000,
-                )
+                costo_prod = st.number_input("Costo proveedor (COP)", min_value=0, value=50000, step=1000)
             with c3:
-                flete_prod = st.number_input(
-                    "Flete estimado (COP)",
-                    min_value=0,
-                    value=14000,
-                    step=1000,
-                )
+                flete_prod = st.number_input("Flete estimado (COP)", min_value=0, value=14000, step=1000)
 
-            url_img = st.text_input(
-                "URL de la imagen del producto",
-                placeholder="https://...",
-            )
-            desc_prod = st.text_area(
-                "Descripción",
-                placeholder="Detalles, presentación o beneficio principal...",
-            )
-
+            url_img = st.text_input("URL de la imagen", placeholder="https://...")
+            desc_prod = st.text_area("Descripción", placeholder="Detalles o presentación...")
             guardar_btn = st.form_submit_button("Guardar producto")
 
         if guardar_btn:
             if not nombre_prod.strip():
-                st.info("Ponle un nombre al producto antes de guardarlo.")
+                st.info("Ponle un nombre al producto.")
             else:
-                cat_limpia = categoria_prod.strip() or "General"
                 nuevo_prod = {
                     "nombre": nombre_prod.strip(),
-                    "categoria": cat_limpia,
+                    "categoria": categoria_prod.strip() or "General",
                     "precio_venta": int(precio_prod),
                     "costo_proveedor": int(costo_prod),
                     "flete": int(flete_prod),
-                    "descripcion": desc_prod.strip()
-                    or "Producto disponible bajo pedido.",
+                    "descripcion": desc_prod.strip() or "Producto disponible bajo pedido.",
                     "imagen": url_img.strip(),
                 }
                 st.session_state.productos.append(nuevo_prod)
@@ -1026,64 +912,35 @@ if st.session_state.es_admin:
                     f"Agregar producto: {nuevo_prod['nombre']}",
                 )
                 if ok:
-                    st.success(f"Listo, compa: '{nuevo_prod['nombre']}' quedó guardado en GitHub (categoría: {cat_limpia}).")
+                    st.success(f"Guardado '{nuevo_prod['nombre']}' en GitHub.")
                 else:
-                    st.info(f"Se agregó en la sesión actual, pero revisa el guardado en GitHub: {msg}")
+                    st.info(f"Guardado local. GitHub: {msg}")
                 st.rerun()
 
     with admin_tab2:
         st.subheader("Editar producto existente")
         if not st.session_state.productos:
-            st.info("No hay productos en el catálogo para editar.")
+            st.info("No hay productos para editar.")
         else:
-            opciones_ed = [
-                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
-            ]
-            seleccion_ed = st.selectbox("Selecciona el producto a editar", opciones_ed)
+            opciones_ed = [f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)]
+            seleccion_ed = st.selectbox("Producto a editar", opciones_ed)
             idx_ed = opciones_ed.index(seleccion_ed)
             prod_ed = st.session_state.productos[idx_ed]
 
             with st.form("form_editar_producto_admin"):
-                ed_nombre = st.text_input(
-                    "Nombre del producto *", value=str(prod_ed.get("nombre", ""))
-                )
-                ed_categoria = st.text_input(
-                    "Categoría", value=str(prod_ed.get("categoria", "General"))
-                )
+                ed_nombre = st.text_input("Nombre del producto *", value=str(prod_ed.get("nombre", "")))
+                ed_categoria = st.text_input("Categoría", value=str(prod_ed.get("categoria", "General")))
 
                 ec1, ec2, ec3 = st.columns(3)
                 with ec1:
-                    ed_precio = st.number_input(
-                        "Precio de venta (COP) *",
-                        min_value=0,
-                        value=int(prod_ed.get("precio_venta", 0)),
-                        step=1000,
-                    )
+                    ed_precio = st.number_input("Precio de venta (COP) *", min_value=0, value=int(prod_ed.get("precio_venta", 0)), step=1000)
                 with ec2:
-                    ed_costo = st.number_input(
-                        "Costo proveedor (COP)",
-                        min_value=0,
-                        value=int(prod_ed.get("costo_proveedor", 0)),
-                        step=1000,
-                    )
+                    ed_costo = st.number_input("Costo proveedor (COP)", min_value=0, value=int(prod_ed.get("costo_proveedor", 0)), step=1000)
                 with ec3:
-                    ed_flete = st.number_input(
-                        "Flete estimado (COP)",
-                        min_value=0,
-                        value=int(prod_ed.get("flete", 0)),
-                        step=1000,
-                    )
+                    ed_flete = st.number_input("Flete estimado (COP)", min_value=0, value=int(prod_ed.get("flete", 0)), step=1000)
 
-                ed_imagen = st.text_input(
-                    "URL de la imagen del producto",
-                    value=str(prod_ed.get("imagen", "")),
-                )
-                ed_desc = st.text_area(
-                    "Descripción del producto",
-                    value=str(prod_ed.get("descripcion", "")),
-                    height=110,
-                )
-
+                ed_imagen = st.text_input("URL de la imagen", value=str(prod_ed.get("imagen", "")))
+                ed_desc = st.text_area("Descripción del producto", value=str(prod_ed.get("descripcion", "")), height=110)
                 guardar_ed_btn = st.form_submit_button("Guardar cambios")
 
             if guardar_ed_btn:
@@ -1096,15 +953,14 @@ if st.session_state.es_admin:
                         "precio_venta": int(ed_precio),
                         "costo_proveedor": int(ed_costo),
                         "flete": int(ed_flete),
-                        "descripcion": ed_desc.strip()
-                        or "Producto disponible bajo pedido.",
+                        "descripcion": ed_desc.strip() or "Producto disponible bajo pedido.",
                         "imagen": ed_imagen.strip(),
                     }
                     ok, msg = editar_producto(idx_ed, actualizado)
                     if ok:
                         st.success(f"Cambios guardados en '{actualizado['nombre']}'.")
                     else:
-                        st.info(f"Actualizado en sesión local. Detalle GitHub: {msg}")
+                        st.info(f"Actualizado localmente. GitHub: {msg}")
                     st.rerun()
 
     with admin_tab3:
@@ -1116,9 +972,7 @@ if st.session_state.es_admin:
         base_venta = 95000
 
         if usar_catalogo and st.session_state.productos:
-            opciones_calc = [
-                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
-            ]
+            opciones_calc = [f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)]
             sel_calc = st.selectbox("Producto de referencia", opciones_calc, key="sel_calc_prod")
             prod_calc = st.session_state.productos[opciones_calc.index(sel_calc)]
             base_costo = int(prod_calc.get("costo_proveedor", 0))
@@ -1127,21 +981,13 @@ if st.session_state.es_admin:
 
         cc1, cc2, cc3, cc4 = st.columns(4)
         with cc1:
-            calc_costo = st.number_input(
-                "Costo proveedor (COP)", min_value=0, value=base_costo, step=1000, key="calc_costo"
-            )
+            calc_costo = st.number_input("Costo proveedor (COP)", min_value=0, value=base_costo, step=1000, key="calc_costo")
         with cc2:
-            calc_flete = st.number_input(
-                "Flete por unidad (COP)", min_value=0, value=base_flete, step=1000, key="calc_flete"
-            )
+            calc_flete = st.number_input("Flete por unidad (COP)", min_value=0, value=base_flete, step=1000, key="calc_flete")
         with cc3:
-            calc_venta = st.number_input(
-                "Precio de venta (COP)", min_value=0, value=base_venta, step=1000, key="calc_venta"
-            )
+            calc_venta = st.number_input("Precio de venta (COP)", min_value=0, value=base_venta, step=1000, key="calc_venta")
         with cc4:
-            calc_unidades = st.number_input(
-                "Unidades estimadas", min_value=1, value=1, step=1, key="calc_unidades"
-            )
+            calc_unidades = st.number_input("Unidades estimadas", min_value=1, value=1, step=1, key="calc_unidades")
 
         costo_total_unit = int(calc_costo) + int(calc_flete)
         ganancia_unit = int(calc_venta) - costo_total_unit
@@ -1161,7 +1007,7 @@ if st.session_state.es_admin:
     with admin_tab4:
         st.subheader("Sugerencias recibidas de clientes")
         if not st.session_state.sugerencias:
-            st.info("Aún no hay sugerencias en el buzón.")
+            st.info("Aún no hay sugerencias.")
         else:
             for i_sug, sug in enumerate(st.session_state.sugerencias):
                 with st.container(border=True):
@@ -1169,23 +1015,13 @@ if st.session_state.es_admin:
                     with scol_info:
                         st.markdown(f"**{i_sug + 1}. {sug.get('producto', 'Producto')}**")
                         st.caption(
-                            f"Categoría: {sug.get('categoria', 'General')} · "
-                            f"Contacto: {sug.get('contacto', 'Anónimo')} · "
-                            f"Fecha: {sug.get('fecha', '')}"
+                            f"Contacto: {sug.get('contacto', 'Anónimo')} · Fecha: {sug.get('fecha', '')}"
                         )
                         if sug.get("detalle"):
                             st.write(sug["detalle"])
                     with scol_del:
-                        if st.button(
-                            "Eliminar",
-                            key=f"del_sug_{sug.get('id', i_sug)}_{i_sug}",
-                            use_container_width=True,
-                        ):
-                            ok, msg = eliminar_sugerencia(i_sug)
-                            if ok:
-                                st.success("Sugerencia eliminada.")
-                            else:
-                                st.info(f"Eliminada en sesión. Detalle GitHub: {msg}")
+                        if st.button("Eliminar", key=f"del_sug_{sug.get('id', i_sug)}_{i_sug}", use_container_width=True):
+                            eliminar_sugerencia(i_sug)
                             st.rerun()
 
     with admin_tab5:
@@ -1193,16 +1029,10 @@ if st.session_state.es_admin:
         if not st.session_state.productos:
             st.info("No hay productos para eliminar.")
         else:
-            opciones_el = [
-                f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)
-            ]
-            seleccion_el = st.selectbox("Selecciona el producto a eliminar", opciones_el, key="sel_el_prod")
+            opciones_el = [f"{i + 1}. {p['nombre']}" for i, p in enumerate(st.session_state.productos)]
+            seleccion_el = st.selectbox("Producto a eliminar", opciones_el, key="sel_el_prod")
             idx_el = opciones_el.index(seleccion_el)
 
             if st.button("Eliminar producto permanentemente", type="primary"):
-                ok, msg = eliminar_producto(idx_el)
-                if ok:
-                    st.success("Producto eliminado y sincronizado con GitHub.")
-                else:
-                    st.info(f"Eliminado en la sesión actual. Detalle GitHub: {msg}")
+                eliminar_producto(idx_el)
                 st.rerun()
