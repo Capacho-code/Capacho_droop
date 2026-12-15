@@ -45,13 +45,11 @@ st.markdown(
             border: 1px solid rgba(148, 163, 184, 0.12);
         }
         .card-img-box img {
-            position: relative;
-            z-index: 1;
             width: 100%;
             height: 100%;
             object-fit: cover;
             object-position: center;
-            pointer-events: none;
+            display: block;
         }
         .modal-img-box {
             width: 100%;
@@ -595,64 +593,76 @@ def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, s
                 st.rerun()
 
 
-def sincronizar_capa_boton_imagen(marcador: str) -> None:
-    """Ajusta el botón de abajo para que tenga las dimensiones exactas del cuadro de imagen y reciba el clic directo."""
+def montar_boton_debajo_imagen(marcador: str, img_box_id: str) -> None:
+    """Ajusta el botón justo debajo del cuadro de imagen para que tenga su mismo tamaño y lo active al tocar la imagen."""
     json_marcador = json.dumps(marcador)
+    json_box_id = json.dumps(img_box_id)
     html_layer = f"""
     <script>
       (function() {{
         const MARKER = {json_marcador};
+        const BOX_ID = {json_box_id};
         const doc = window.parent ? window.parent.document : document;
 
-        function syncLayer() {{
+        function wireLayer() {{
+          const imgBox = doc.getElementById(BOX_ID);
           const buttons = doc.querySelectorAll('button');
-          for (const btn of buttons) {{
-            if (btn.innerText && btn.innerText.trim() === MARKER) {{
+          let btn = null;
+
+          for (const b of buttons) {{
+            if (b.dataset && b.dataset.layerMarker === MARKER) {{
+              btn = b;
+              break;
+            }}
+            if (b.innerText && b.innerText.trim() === MARKER) {{
+              btn = b;
+              btn.dataset.layerMarker = MARKER;
               btn.textContent = "";
               btn.setAttribute("aria-label", "Abrir imagen");
-              const stBtn = btn.closest('[data-testid="stButton"]');
-              if (!stBtn) return;
-
-              const prevBlock = stBtn.previousElementSibling;
-              const imgBox = prevBlock ? prevBlock.querySelector('.card-img-box') : null;
-              if (!imgBox) return;
-
-              const w = imgBox.offsetWidth;
-              const h = imgBox.offsetHeight;
-              if (!w || !h) return;
-
-              stBtn.style.cssText = [
-                "width: " + w + "px",
-                "height: " + h + "px",
-                "margin-top: -" + (h + 6) + "px",
-                "margin-bottom: 6px",
-                "padding: 0",
-                "position: relative",
-                "z-index: 2"
-              ].join(";") + ";";
-
-              btn.style.cssText = [
-                "width: 100%",
-                "height: 100%",
-                "min-height: 100%",
-                "background: transparent",
-                "border: none",
-                "box-shadow: none",
-                "color: transparent",
-                "cursor: pointer",
-                "padding: 0",
-                "margin: 0"
-              ].join(";") + ";";
-              return;
+              break;
             }}
           }}
+
+          if (!btn || !imgBox) return;
+
+          const rect = imgBox.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+
+          const stBtn = btn.closest('[data-testid="stButton"]');
+          if (stBtn) {{
+            stBtn.style.cssText = [
+              "position: fixed",
+              "top: " + rect.top + "px",
+              "left: " + rect.left + "px",
+              "width: " + rect.width + "px",
+              "height: " + rect.height + "px",
+              "margin: 0",
+              "padding: 0",
+              "z-index: 20",
+              "background: transparent"
+            ].join(";") + ";";
+          }}
+
+          btn.style.cssText = [
+            "width: 100%",
+            "height: 100%",
+            "min-height: 100%",
+            "background: transparent",
+            "border: none",
+            "box-shadow: none",
+            "color: transparent",
+            "cursor: pointer",
+            "padding: 0",
+            "margin: 0"
+          ].join(";") + ";";
         }}
 
-        syncLayer();
-        setTimeout(syncLayer, 80);
-        setTimeout(syncLayer, 250);
-        setTimeout(syncLayer, 600);
-        window.parent.addEventListener("resize", syncLayer);
+        wireLayer();
+        setTimeout(wireLayer, 100);
+        setTimeout(wireLayer, 300);
+        setTimeout(wireLayer, 700);
+        window.parent.addEventListener("scroll", wireLayer, true);
+        window.parent.addEventListener("resize", wireLayer);
       }})();
     </script>
     """
@@ -674,8 +684,9 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
     idx_actual = st.session_state.get(idx_key, 0) % len(imgs)
     st.session_state[idx_key] = idx_actual
 
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", f"box_{clave_base}")
     st.markdown(
-        f'<div class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>',
+        f'<div id="{safe_id}" class="card-img-box"><img src="{imgs[idx_actual]}" alt="{nombre}"/></div>',
         unsafe_allow_html=True,
     )
 
@@ -683,7 +694,7 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
     if st.button(marcador, key=f"btn_img_{clave_base}", use_container_width=True):
         modal_imagen_completa(nombre, imgs, idx_actual, idx_key)
 
-    sincronizar_capa_boton_imagen(marcador)
+    montar_boton_debajo_imagen(marcador, safe_id)
 
     if len(imgs) > 1:
         c_prev, c_info, c_next = st.columns([1, 2, 1])
