@@ -53,6 +53,7 @@ st.markdown(
 
 CATALOGO_PATH = Path("productos.json")
 SUGERENCIAS_PATH = Path("sugerencias.json")
+RESENAS_PATH = Path("resenas.json")
 
 PRODUCTOS_BASE = [
     {
@@ -146,7 +147,6 @@ def contiene_insultos(*textos: str) -> bool:
     tokens = set(limpio.split())
     if tokens & PALABRAS_PROHIBIDAS:
         return True
-    # Detectar si pegaron insultos largos dentro de una sola palabra
     for palabra in PALABRAS_PROHIBIDAS:
         if len(palabra) >= 5 and palabra in limpio.replace(" ", ""):
             return True
@@ -165,6 +165,7 @@ GITHUB_TOKEN = get_secret("GITHUB_TOKEN", "")
 GITHUB_REPO = get_secret("GITHUB_REPO", "")
 GITHUB_FILE = get_secret("GITHUB_FILE", "productos.json")
 GITHUB_SUGERENCIAS_FILE = get_secret("GITHUB_SUGERENCIAS_FILE", "sugerencias.json")
+GITHUB_RESENAS_FILE = get_secret("GITHUB_RESENAS_FILE", "resenas.json")
 GITHUB_BRANCH = get_secret("GITHUB_BRANCH", "main")
 CLAVE_ADMIN = get_secret("CLAVE_ADMIN", "eltemach12")
 
@@ -199,6 +200,27 @@ def normalizar_sugerencias(data) -> list[dict]:
             fila.setdefault("categoria", "General")
             fila.setdefault("detalle", "")
             fila.setdefault("contacto", "Anónimo")
+            fila.setdefault("fecha", "")
+            limpia.append(fila)
+    return limpia
+
+
+def normalizar_resenas(data) -> list[dict]:
+    if not isinstance(data, list):
+        return []
+    limpia = []
+    for item in data:
+        if isinstance(item, dict):
+            fila = dict(item)
+            fila.setdefault("id", str(uuid.uuid4())[:8])
+            fila.setdefault("producto_nombre", "")
+            fila.setdefault("autor", "Cliente")
+            try:
+                est = int(fila.get("estrellas", 5))
+            except Exception:
+                est = 5
+            fila["estrellas"] = max(1, min(5, est))
+            fila.setdefault("comentario", "")
             fila.setdefault("fecha", "")
             limpia.append(fila)
     return limpia
@@ -316,6 +338,31 @@ def cargar_sugerencias() -> list[dict]:
     return []
 
 
+def cargar_resenas() -> list[dict]:
+    try:
+        raw_gh, _ = cargar_json_github(GITHUB_RESENAS_FILE)
+        if raw_gh is not None:
+            data_gh = normalizar_resenas(raw_gh)
+            RESENAS_PATH.write_text(
+                json.dumps(data_gh, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            return data_gh
+    except Exception:
+        pass
+
+    if RESENAS_PATH.exists():
+        try:
+            return normalizar_resenas(
+                json.loads(RESENAS_PATH.read_text(encoding="utf-8"))
+            )
+        except Exception:
+            pass
+
+    RESENAS_PATH.write_text("[]\n", encoding="utf-8")
+    return []
+
+
 def persistir_catalogo(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
     CATALOGO_PATH.write_text(
         json.dumps(lista, ensure_ascii=False, indent=2),
@@ -332,13 +379,54 @@ def persistir_sugerencias(lista: list[dict], mensaje_commit: str) -> tuple[bool,
     return guardar_json_github(GITHUB_SUGERENCIAS_FILE, lista, mensaje_commit)
 
 
+def persistir_resenas(lista: list[dict], mensaje_commit: str) -> tuple[bool, str]:
+    RESENAS_PATH.write_text(
+        json.dumps(lista, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return guardar_json_github(GITHUB_RESENAS_FILE, lista, mensaje_commit)
+
+
+def obtener_resenas_producto(nombre_producto: str) -> list[dict]:
+    objetivo = (nombre_producto or "").strip().lower()
+    return [
+        r
+        for r in st.session_state.resenas
+        if str(r.get("producto_nombre", "")).strip().lower() == objetivo
+    ]
+
+
+def calcular_promedio_estrellas(nombre_producto: str) -> tuple[float, int]:
+    lista_r = obtener_resenas_producto(nombre_producto)
+    cantidad = len(lista_r)
+    if cantidad == 0:
+        return 0.0, 0
+    suma = sum(int(r.get("estrellas", 5)) for r in lista_r)
+    return round(suma / cantidad, 1), cantidad
+
+
 def editar_producto(indice: int, datos_actualizados: dict) -> tuple[bool, str]:
     if 0 <= indice < len(st.session_state.productos):
+        nombre_anterior = st.session_state.productos[indice].get("nombre", "")
+        nombre_nuevo = datos_actualizados.get("nombre", "")
         st.session_state.productos[indice] = datos_actualizados
-        nombre_ed = datos_actualizados.get("nombre", "producto")
+
+        # Si renombró el producto, actualizar reseñas asociadas
+        if nombre_anterior and nombre_nuevo and nombre_anterior != nombre_nuevo:
+            actualizo_resenas = False
+            for r in st.session_state.resenas:
+                if str(r.get("producto_nombre", "")).strip().lower() == nombre_anterior.strip().lower():
+                    r["producto_nombre"] = nombre_nuevo
+                    actualizo_resenas = True
+            if actualizo_resenas:
+                persistir_resenas(
+                    st.session_state.resenas,
+                    f"Actualizar nombre en reseñas: {nombre_nuevo}",
+                )
+
         return persistir_catalogo(
             st.session_state.productos,
-            f"Editar producto: {nombre_ed}",
+            f"Editar producto: {nombre_nuevo}",
         )
     return False, "Índice inválido."
 
@@ -365,6 +453,19 @@ def eliminar_sugerencia(indice: int) -> tuple[bool, str]:
     return False, "Índice inválido."
 
 
+def eliminar_resena_por_id(resena_id: str) -> tuple[bool, str]:
+    antes = len(st.session_state.resenas)
+    st.session_state.resenas = [
+        r for r in st.session_state.resenas if r.get("id") != resena_id
+    ]
+    if len(st.session_state.resenas) < antes:
+        return persistir_resenas(
+            st.session_state.resenas,
+            f"Eliminar reseña {resena_id}",
+        )
+    return False, "Reseña no encontrada."
+
+
 def render_imagen_producto(imagen: str, nombre: str) -> None:
     src = (imagen or "").strip()
     if src:
@@ -383,6 +484,8 @@ if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
 if "sugerencias" not in st.session_state:
     st.session_state.sugerencias = cargar_sugerencias()
+if "resenas" not in st.session_state:
+    st.session_state.resenas = cargar_resenas()
 if "es_admin" not in st.session_state:
     st.session_state.es_admin = False
 if "sync_aviso" not in st.session_state:
@@ -391,6 +494,8 @@ if "busqueda_texto" not in st.session_state:
     st.session_state.busqueda_texto = ""
 if "mostrar_buzon" not in st.session_state:
     st.session_state.mostrar_buzon = False
+if "producto_resenas_abierto" not in st.session_state:
+    st.session_state.producto_resenas_abierto = None
 
 nombre_tienda = "Capacho droop"
 whatsapp_num = "573128754385"
@@ -515,8 +620,16 @@ else:
     cols = st.columns(3)
     for idx, prod in enumerate(productos_filtrados):
         with cols[idx % 3]:
+            promedio, total_calif = calcular_promedio_estrellas(prod["nombre"])
+            estrellas_vis = "★" * int(round(promedio)) + "☆" * (5 - int(round(promedio)))
+
             render_imagen_producto(prod.get("imagen", ""), prod["nombre"])
             st.markdown(f"### {prod['nombre']}")
+            if total_calif > 0:
+                st.caption(f"{estrellas_vis} **{promedio:.1f}/5** ({total_calif} calificación{'es' if total_calif != 1 else ''})")
+            else:
+                st.caption("☆☆☆☆☆ Sin calificaciones aún")
+
             st.write(f"**Categoría:** {prod['categoria']}")
             st.write(prod["descripcion"])
             st.markdown(f"**Precio:** ${int(prod['precio_venta']):,.0f} COP")
@@ -529,6 +642,114 @@ else:
                 f"https://wa.me/{whatsapp_num}?text={urllib.parse.quote(mensaje)}"
             )
             st.link_button("Pedir por WhatsApp", wa_url, use_container_width=True)
+
+            esta_abierto = st.session_state.producto_resenas_abierto == prod["nombre"]
+            etiqueta_res = (
+                "▲ Ocultar reseñas"
+                if esta_abierto
+                else f"💬 Ver reseñas ({total_calif})"
+            )
+            if st.button(
+                etiqueta_res,
+                key=f"btn_resenas_{idx}_{prod['nombre']}",
+                use_container_width=True,
+            ):
+                st.session_state.producto_resenas_abierto = (
+                    None if esta_abierto else prod["nombre"]
+                )
+                st.rerun()
+
+# Sección desplegable de reseñas y calificación debajo del catálogo
+if st.session_state.producto_resenas_abierto:
+    prod_activo = st.session_state.producto_resenas_abierto
+    resenas_prod = obtener_resenas_producto(prod_activo)
+    prom_act, cant_act = calcular_promedio_estrellas(prod_activo)
+
+    st.divider()
+    with st.container(border=True):
+        col_r_head, col_r_close = st.columns([5, 1])
+        with col_r_head:
+            st.subheader(f"Reseñas y calificación — {prod_activo}")
+            if cant_act > 0:
+                st.caption(
+                    f"Promedio general: **{prom_act:.1f} / 5** basado en **{cant_act}** calificación{'es' if cant_act != 1 else ''}."
+                )
+            else:
+                st.caption("Aún no tiene reseñas. ¡Sé el primero en calificar este producto!")
+        with col_r_close:
+            if st.button("Cerrar", key="cerrar_panel_resenas", use_container_width=True):
+                st.session_state.producto_resenas_abierto = None
+                st.rerun()
+
+        with st.form(f"form_nueva_resena_{prod_activo}", clear_on_submit=True):
+            st.markdown("**Deja tu calificación y reseña**")
+            rc1, rc2 = st.columns([1, 2])
+            with rc1:
+                estrellas_sel = st.selectbox(
+                    "Estrellas *",
+                    options=[5, 4, 3, 2, 1],
+                    format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x} estrella{'s' if x != 1 else ''})",
+                )
+            with rc2:
+                autor_res = st.text_input(
+                    "Tu nombre (opcional)",
+                    placeholder="Ej. Andrés, Cliente verificado...",
+                )
+            comentario_res = st.text_area(
+                "Tu comentario *",
+                placeholder="¿Qué tal te pareció el producto, el envío o la atención?",
+                height=80,
+            )
+            enviar_res = st.form_submit_button("Publicar reseña")
+
+        if enviar_res:
+            if not comentario_res.strip():
+                st.info("Escribe un breve comentario antes de publicar tu reseña.")
+            elif contiene_insultos(autor_res, comentario_res):
+                st.error(
+                    "No se permiten groserías ni lenguaje ofensivo en las reseñas."
+                )
+            else:
+                nueva_res = {
+                    "id": f"res-{uuid.uuid4().hex[:6]}",
+                    "producto_nombre": prod_activo,
+                    "autor": autor_res.strip() or "Cliente",
+                    "estrellas": int(estrellas_sel),
+                    "comentario": comentario_res.strip(),
+                    "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+                st.session_state.resenas.append(nueva_res)
+                persistir_resenas(
+                    st.session_state.resenas,
+                    f"Nueva reseña ({estrellas_sel}★) en {prod_activo}",
+                )
+                st.success("¡Reseña publicada! El promedio de estrellas ya se actualizó.")
+                st.rerun()
+
+        st.markdown("**Opiniones registradas**")
+        if not resenas_prod:
+            st.info("Todavía no hay reseñas publicadas para este producto.")
+        else:
+            for r_item in reversed(resenas_prod):
+                est_num = int(r_item.get("estrellas", 5))
+                est_str = "★" * est_num + "☆" * (5 - est_num)
+                with st.container(border=True):
+                    c_txt, c_del = st.columns([6, 1] if st.session_state.es_admin else [1, 0.01])
+                    with c_txt:
+                        st.markdown(
+                            f"**{r_item.get('autor', 'Cliente')}** · {est_str} ({est_num}/5)"
+                        )
+                        st.caption(r_item.get("fecha", ""))
+                        st.write(r_item.get("comentario", ""))
+                    if st.session_state.es_admin:
+                        with c_del:
+                            if st.button(
+                                "Borrar",
+                                key=f"del_res_{r_item.get('id')}",
+                                use_container_width=True,
+                            ):
+                                eliminar_resena_por_id(r_item.get("id", ""))
+                                st.rerun()
 
 # Panel privado solo visible para el dueño autenticado
 if st.session_state.es_admin:
