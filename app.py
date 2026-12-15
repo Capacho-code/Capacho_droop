@@ -172,6 +172,18 @@ def estrellas_doradas_html(valor: float, tamano_px: int = 16) -> str:
     return f'<span style="display:inline-flex; align-items:center; gap:1px; vertical-align:middle;">{doradas}{grises}</span>'
 
 
+def obtener_categorias(productos: list[dict]) -> list[str]:
+    ordenadas: list[str] = []
+    vistas: set[str] = set()
+    for p in productos:
+        cat = str(p.get("categoria", "")).strip() or "General"
+        clave = cat.lower()
+        if clave not in vistas:
+            vistas.add(clave)
+            ordenadas.append(cat)
+    return ordenadas
+
+
 def get_secret(key: str, default: str = "") -> str:
     try:
         val = st.secrets.get(key, default)
@@ -678,6 +690,10 @@ if "busqueda_texto" not in st.session_state:
     st.session_state.busqueda_texto = ""
 if "mostrar_buzon" not in st.session_state:
     st.session_state.mostrar_buzon = False
+if "mostrar_categorias" not in st.session_state:
+    st.session_state.mostrar_categorias = False
+if "categoria_seleccionada" not in st.session_state:
+    st.session_state.categoria_seleccionada = "Todas"
 if "producto_resenas_abierto" not in st.session_state:
     st.session_state.producto_resenas_abierto = None
 
@@ -761,8 +777,8 @@ if st.session_state.mostrar_buzon:
                 )
                 st.success("¡Gracias! Tu sugerencia quedó enviada al administrador.")
 
-# Buscador principal
-col_busq, col_limp = st.columns([5, 1])
+# Buscador principal + botón desplegable de categorías
+col_busq, col_cat_btn, col_limp = st.columns([4, 1.3, 0.9])
 with col_busq:
     st.text_input(
         "Buscar producto",
@@ -771,20 +787,71 @@ with col_busq:
         label_visibility="collapsed",
         on_change=procesar_busqueda,
     )
+with col_cat_btn:
+    etiqueta_cat = (
+        f"📂 {st.session_state.categoria_seleccionada}"
+        if st.session_state.categoria_seleccionada != "Todas"
+        else "📂 Categorías"
+    )
+    if st.button(etiqueta_cat, use_container_width=True):
+        st.session_state.mostrar_categorias = not st.session_state.mostrar_categorias
+        st.rerun()
 with col_limp:
     if st.button("Limpiar", use_container_width=True):
         st.session_state.busqueda_texto = ""
         st.session_state.input_buscador = ""
+        st.session_state.categoria_seleccionada = "Todas"
         st.rerun()
 
 productos = st.session_state.productos
-termino_activo = st.session_state.busqueda_texto.strip()
+categorias_disp = ["Todas"] + obtener_categorias(productos)
+if st.session_state.categoria_seleccionada not in categorias_disp:
+    st.session_state.categoria_seleccionada = "Todas"
 
+# Lista desplegable de categorías al tocar el botón
+if st.session_state.mostrar_categorias:
+    with st.container(border=True):
+        st.markdown("**Selecciona una categoría**")
+        for cat_item in categorias_disp:
+            es_activa = st.session_state.categoria_seleccionada == cat_item
+            conteo = (
+                len(productos)
+                if cat_item == "Todas"
+                else sum(
+                    1
+                    for p in productos
+                    if str(p.get("categoria", "")).strip().lower() == cat_item.lower()
+                )
+            )
+            marca = "● " if es_activa else "• "
+            if st.button(
+                f"{marca}{cat_item} ({conteo})",
+                key=f"cat_item_{cat_item}",
+                use_container_width=True,
+            ):
+                st.session_state.categoria_seleccionada = cat_item
+                st.session_state.mostrar_categorias = False
+                st.rerun()
+
+termino_activo = st.session_state.busqueda_texto.strip()
+cat_activa = st.session_state.categoria_seleccionada
+
+# Filtrar primero por categoría si no es "Todas"
+if cat_activa != "Todas":
+    productos_base_cat = [
+        p
+        for p in productos
+        if str(p.get("categoria", "")).strip().lower() == cat_activa.lower()
+    ]
+else:
+    productos_base_cat = productos
+
+# Luego aplicar búsqueda textual si existe y no es la clave de admin
 if termino_activo and termino_activo != CLAVE_ADMIN:
     q = termino_activo.lower()
     productos_filtrados = [
         p
-        for p in productos
+        for p in productos_base_cat
         if q in str(p.get("nombre", "")).lower()
         or q in str(p.get("categoria", "")).lower()
         or q in str(p.get("descripcion", "")).lower()
@@ -795,11 +862,15 @@ if termino_activo and termino_activo != CLAVE_ADMIN:
         )
         st.caption(f"Coincidencias: {sugerencias_txt}")
 else:
-    productos_filtrados = productos
+    productos_filtrados = productos_base_cat
 
-st.subheader("Productos")
+titulo_prod = (
+    f"Productos · {cat_activa}" if cat_activa != "Todas" else "Productos"
+)
+st.subheader(titulo_prod)
+
 if not productos_filtrados:
-    st.info("No encontramos productos con esa búsqueda.")
+    st.info("No encontramos productos con ese filtro.")
 else:
     cols = st.columns(3)
     for idx, prod in enumerate(productos_filtrados):
@@ -890,9 +961,15 @@ if st.session_state.es_admin:
 
     with admin_tab1:
         st.subheader("Nuevo producto (se guarda directo en productos.json)")
+        categorias_existentes = obtener_categorias(st.session_state.productos)
         with st.form("form_nuevo_producto_admin", clear_on_submit=True):
             nombre_prod = st.text_input("Nombre del producto *")
-            categoria_prod = st.text_input("Categoría", value="Suplementos / Fitness")
+            if categorias_existentes:
+                st.caption(f"Categorías actuales: {', '.join(categorias_existentes)}")
+            categoria_prod = st.text_input(
+                "Categoría",
+                value=categorias_existentes[0] if categorias_existentes else "Suplementos / Fitness",
+            )
 
             c1, c2, c3 = st.columns(3)
             with c1:
@@ -932,9 +1009,10 @@ if st.session_state.es_admin:
             if not nombre_prod.strip():
                 st.info("Ponle un nombre al producto antes de guardarlo.")
             else:
+                cat_limpia = categoria_prod.strip() or "General"
                 nuevo_prod = {
                     "nombre": nombre_prod.strip(),
-                    "categoria": categoria_prod.strip() or "General",
+                    "categoria": cat_limpia,
                     "precio_venta": int(precio_prod),
                     "costo_proveedor": int(costo_prod),
                     "flete": int(flete_prod),
@@ -948,7 +1026,7 @@ if st.session_state.es_admin:
                     f"Agregar producto: {nuevo_prod['nombre']}",
                 )
                 if ok:
-                    st.success(f"Listo, compa: '{nuevo_prod['nombre']}' quedó guardado en GitHub.")
+                    st.success(f"Listo, compa: '{nuevo_prod['nombre']}' quedó guardado en GitHub (categoría: {cat_limpia}).")
                 else:
                     st.info(f"Se agregó en la sesión actual, pero revisa el guardado en GitHub: {msg}")
                 st.rerun()
