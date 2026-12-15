@@ -158,6 +158,20 @@ def contiene_insultos(*textos: str) -> bool:
     return False
 
 
+def estrellas_doradas_html(valor: float, tamano_px: int = 16) -> str:
+    llenas = max(0, min(5, int(round(float(valor)))))
+    vacias = 5 - llenas
+    doradas = "".join(
+        f'<span style="color:#f59e0b; font-size:{tamano_px}px; line-height:1;">★</span>'
+        for _ in range(llenas)
+    )
+    grises = "".join(
+        f'<span style="color:#6b7280; opacity:0.45; font-size:{tamano_px}px; line-height:1;">☆</span>'
+        for _ in range(vacias)
+    )
+    return f'<span style="display:inline-flex; align-items:center; gap:1px; vertical-align:middle;">{doradas}{grises}</span>'
+
+
 def get_secret(key: str, default: str = "") -> str:
     try:
         val = st.secrets.get(key, default)
@@ -508,7 +522,12 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
         with col_r_head:
             st.markdown(f"**Reseñas — {prod_nombre}**")
             if cant_act > 0:
-                st.caption(f"Promedio: **{prom_act:.1f}/5** ({cant_act} calificación{'es' if cant_act != 1 else ''})")
+                st.markdown(
+                    f'{estrellas_doradas_html(prom_act, tamano_px=15)} '
+                    f'<span style="font-size:13px; color:#9ca3af;"><strong>{prom_act:.1f}/5</strong> '
+                    f'({cant_act} calificación{"es" if cant_act != 1 else ""})</span>',
+                    unsafe_allow_html=True,
+                )
             else:
                 st.caption("Sin reseñas aún. ¡Deja la primera!")
         with col_r_close:
@@ -524,7 +543,7 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
                     "Estrellas *",
                     options=[5, 4, 3, 2, 1],
                     index=[5, 4, 3, 2, 1].index(est_actual) if est_actual in [5, 4, 3, 2, 1] else 0,
-                    format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x})",
+                    format_func=lambda x: f"{'⭐' * x} ({x} estrella{'s' if x != 1 else ''})",
                 )
                 autor_edit = st.text_input(
                     "Tu nombre (opcional)",
@@ -574,7 +593,7 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
                 estrellas_sel = st.selectbox(
                     "Calificación *",
                     options=[5, 4, 3, 2, 1],
-                    format_func=lambda x: f"{'★' * x}{'☆' * (5 - x)} ({x} estrella{'s' if x != 1 else ''})",
+                    format_func=lambda x: f"{'⭐' * x} ({x} estrella{'s' if x != 1 else ''})",
                 )
                 autor_res = st.text_input(
                     "Tu nombre (opcional)",
@@ -617,14 +636,16 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
             st.markdown("**Opiniones**")
             for r_item in reversed(resenas_prod):
                 est_num = int(r_item.get("estrellas", 5))
-                est_str = "★" * est_num + "☆" * (5 - est_num)
+                est_html = estrellas_doradas_html(est_num, tamano_px=15)
                 es_mia = r_item.get("autor_id") == usuario_actual_id
                 with st.container(border=True):
                     c_txt, c_del = st.columns([5, 1] if st.session_state.es_admin else [1, 0.01])
                     with c_txt:
-                        etiqueta_tu = " *(tú)*" if es_mia else ""
+                        etiqueta_tu = " <em>(tú)</em>" if es_mia else ""
                         st.markdown(
-                            f"**{r_item.get('autor', 'Cliente')}** · {est_str} ({est_num}/5){etiqueta_tu}"
+                            f'<strong>{r_item.get("autor", "Cliente")}</strong> · {est_html} '
+                            f'<span style="font-size:13px; color:#9ca3af;">({est_num}/5){etiqueta_tu}</span>',
+                            unsafe_allow_html=True,
                         )
                         st.caption(r_item.get("fecha", ""))
                         if r_item.get("comentario"):
@@ -640,17 +661,8 @@ def render_panel_resenas_producto(prod_nombre: str, usuario_actual_id: str, clav
                                 st.rerun()
 
 
-# Identificador persistente por sesión/URL para limitar a 1 reseña por producto y permitir editarla
 if "usuario_id" not in st.session_state:
-    uid_param = st.query_params.get("uid", "")
-    if isinstance(uid_param, list):
-        uid_param = uid_param[0] if uid_param else ""
-    if uid_param and re.fullmatch(r"[a-zA-Z0-9_-]{6,32}", uid_param.strip()):
-        st.session_state.usuario_id = uid_param.strip()
-    else:
-        nuevo_uid = f"u_{uuid.uuid4().hex[:10]}"
-        st.session_state.usuario_id = nuevo_uid
-        st.query_params["uid"] = nuevo_uid
+    st.session_state.usuario_id = f"u_{uuid.uuid4().hex[:10]}"
 
 if "productos" not in st.session_state:
     st.session_state.productos = cargar_productos()
@@ -793,17 +805,23 @@ else:
     for idx, prod in enumerate(productos_filtrados):
         with cols[idx % 3]:
             promedio, total_calif = calcular_promedio_estrellas(prod["nombre"])
-            estrellas_vis = "★" * int(round(promedio)) + "☆" * (5 - int(round(promedio)))
+            estrellas_html = estrellas_doradas_html(
+                promedio if total_calif > 0 else 0, tamano_px=17
+            )
 
             render_imagen_producto(prod.get("imagen", ""), prod["nombre"])
             st.markdown(f"### {prod['nombre']}")
             if total_calif > 0:
-                st.caption(
-                    f"{estrellas_vis} **{promedio:.1f}/5** "
-                    f"({total_calif} calificación{'es' if total_calif != 1 else ''})"
+                st.markdown(
+                    f'{estrellas_html} <span style="font-size:13px; color:#9ca3af; margin-left:4px;">'
+                    f'<strong>{promedio:.1f}/5</strong> ({total_calif} calificación{"es" if total_calif != 1 else ""})</span>',
+                    unsafe_allow_html=True,
                 )
             else:
-                st.caption("☆☆☆☆☆ Sin calificaciones aún")
+                st.markdown(
+                    f'{estrellas_html} <span style="font-size:13px; color:#9ca3af; margin-left:4px;">Sin calificaciones aún</span>',
+                    unsafe_allow_html=True,
+                )
 
             st.write(f"**Categoría:** {prod['categoria']}")
             st.write(prod["descripcion"])
