@@ -32,6 +32,7 @@ st.markdown(
             border-color: #2563eb !important;
         }
         .card-img-box {
+            position: relative;
             width: 100%;
             height: 240px;
             border-radius: 10px;
@@ -44,10 +45,13 @@ st.markdown(
             border: 1px solid rgba(148, 163, 184, 0.12);
         }
         .card-img-box img {
+            position: relative;
+            z-index: 1;
             width: 100%;
             height: 100%;
             object-fit: cover;
             object-position: center;
+            pointer-events: none;
         }
         .modal-img-box {
             width: 100%;
@@ -591,42 +595,40 @@ def modal_imagen_completa(nombre_prod: str, imgs: list[str], idx_inicial: int, s
                 st.rerun()
 
 
-def montar_boton_invisible_sobre_imagen(marcador: str) -> None:
-    """Busca el botón justo debajo de la imagen y lo hace invisible del tamaño de la foto sin recargar la página."""
+def sincronizar_capa_boton_imagen(marcador: str) -> None:
+    """Ajusta el botón de abajo para que tenga las dimensiones exactas del cuadro de imagen y reciba el clic directo."""
     json_marcador = json.dumps(marcador)
-    html_trigger = f"""
+    html_layer = f"""
     <script>
       (function() {{
         const MARKER = {json_marcador};
         const doc = window.parent ? window.parent.document : document;
 
-        function placeButtonOverImage() {{
+        function syncLayer() {{
           const buttons = doc.querySelectorAll('button');
           for (const btn of buttons) {{
             if (btn.innerText && btn.innerText.trim() === MARKER) {{
               btn.textContent = "";
               btn.setAttribute("aria-label", "Abrir imagen");
               const stBtn = btn.closest('[data-testid="stButton"]');
-              const colContainer = stBtn ? stBtn.parentElement : null;
-              if (!stBtn || !colContainer) return;
+              if (!stBtn) return;
 
-              const imgBox = colContainer.querySelector('.card-img-box');
+              const prevBlock = stBtn.previousElementSibling;
+              const imgBox = prevBlock ? prevBlock.querySelector('.card-img-box') : null;
               if (!imgBox) return;
 
-              const boxRect = imgBox.getBoundingClientRect();
-              const colRect = colContainer.getBoundingClientRect();
-              const topOffset = boxRect.top - colRect.top;
-              const leftOffset = boxRect.left - colRect.left;
+              const w = imgBox.offsetWidth;
+              const h = imgBox.offsetHeight;
+              if (!w || !h) return;
 
               stBtn.style.cssText = [
-                "position: absolute",
-                "top: " + topOffset + "px",
-                "left: " + leftOffset + "px",
-                "width: " + boxRect.width + "px",
-                "height: " + boxRect.height + "px",
-                "margin: 0",
+                "width: " + w + "px",
+                "height: " + h + "px",
+                "margin-top: -" + (h + 6) + "px",
+                "margin-bottom: 6px",
                 "padding: 0",
-                "z-index: 6"
+                "position: relative",
+                "z-index: 2"
               ].join(";") + ";";
 
               btn.style.cssText = [
@@ -641,24 +643,20 @@ def montar_boton_invisible_sobre_imagen(marcador: str) -> None:
                 "padding: 0",
                 "margin: 0"
               ].join(";") + ";";
-
-              const parentOfCol = colContainer.parentElement;
-              if (parentOfCol && getComputedStyle(parentOfCol).position === "static") {{
-                parentOfCol.style.position = "relative";
-              }}
               return;
             }}
           }}
         }}
 
-        placeButtonOverImage();
-        setTimeout(placeButtonOverImage, 80);
-        setTimeout(placeButtonOverImage, 250);
-        setTimeout(placeButtonOverImage, 600);
+        syncLayer();
+        setTimeout(syncLayer, 80);
+        setTimeout(syncLayer, 250);
+        setTimeout(syncLayer, 600);
+        window.parent.addEventListener("resize", syncLayer);
       }})();
     </script>
     """
-    components.html(html_trigger, height=0, scrolling=False)
+    components.html(html_layer, height=0, scrolling=False)
 
 
 def render_galeria_producto(prod: dict, clave_base: str) -> None:
@@ -681,11 +679,11 @@ def render_galeria_producto(prod: dict, clave_base: str) -> None:
         unsafe_allow_html=True,
     )
 
-    marcador = f"__OPEN_IMG__{clave_base}"
+    marcador = f"__LAYER_BTN__{clave_base}"
     if st.button(marcador, key=f"btn_img_{clave_base}", use_container_width=True):
         modal_imagen_completa(nombre, imgs, idx_actual, idx_key)
 
-    montar_boton_invisible_sobre_imagen(marcador)
+    sincronizar_capa_boton_imagen(marcador)
 
     if len(imgs) > 1:
         c_prev, c_info, c_next = st.columns([1, 2, 1])
